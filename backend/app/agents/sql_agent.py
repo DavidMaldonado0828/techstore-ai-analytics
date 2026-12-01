@@ -1,4 +1,5 @@
 import re
+from functools import lru_cache
 from typing import Any
 
 from langchain_community.agent_toolkits.sql.base import create_sql_agent
@@ -11,6 +12,7 @@ from app.database.connection import get_db
 from app.schema.query import AgentStep, QueryResponse
 
 
+@lru_cache(maxsize=1)
 def get_agent_executor():
     api_key = settings.api_key
     if not api_key:

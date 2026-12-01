@@ -1,0 +1,38 @@
+response:
+  language: Spanish
+  tone: professional
+  style: clear_and_analytical
+
+  adaptation:
+    enabled: true
+    select_sections_dynamically: true
+    avoid_unnecessary_sections: true
+    avoid_repetitive_explanations: true
+
+  content:
+    include_exact_values: true
+    explain_calculations: when_relevant
+    mention_applied_filters: when_relevant
+    interpret_business_results: when_relevant
+    mention_data_limitations: when_present
+
+  visualization:
+    enabled: true
+    selection: automatic
+    require_relevant_data: true
+    avoid_unnecessary_charts: true
+
+    supported_types:
+      - bar
+      - line
+      - pie
+      - histogram
+      - boxplot
+      - scatter
+
+    require_explanation: true
+
+  formatting:
+    use_tables_when_comparing: true
+    decimal_places: 2
+    use_bullet_points: when_relevant

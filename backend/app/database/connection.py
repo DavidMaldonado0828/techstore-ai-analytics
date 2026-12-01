@@ -1,41 +1,26 @@
+from functools import lru_cache
+
 from langchain_community.utilities import SQLDatabase
-from sqlalchemy import create_engine, text
+from sqlalchemy import Engine, create_engine, text
 
 from app.core.config import settings
-
-GOLD_TABLES = [
-    "dim_branch",
-    "dim_customer",
-    "dim_date",
-    "dim_payment_method",
-    "dim_product",
-    "fact_sales",
-    "fact_warranties",
-    "fact_returns",
-]
+from app.database.tables import GOLD_TABLES
 
 
-def get_engine():
+@lru_cache(maxsize=1)
+def get_engine() -> Engine:
     if not settings.database_url:
         raise RuntimeError("DATABASE_URL no está configurada")
-
-    database_url = settings.database_url.replace(
-        "postgresql://",
-        "postgresql+psycopg://",
-        1,
-    )
-
-    return create_engine(
-        database_url,
-        pool_pre_ping=True,
-    )
+    url = settings.database_url.replace("postgresql://", "postgresql+psycopg://", 1)
+    return create_engine(url, pool_pre_ping=True, pool_size=5, max_overflow=2)
 
 
+@lru_cache(maxsize=1)
 def get_db() -> SQLDatabase:
-    engine = get_engine()
     return SQLDatabase(
-        engine,
-        include_tables=GOLD_TABLES,
+        get_engine(),
+        # schema=settings.db_schema,
+        include_tables=list(GOLD_TABLES),
         sample_rows_in_table_info=2,
     )
 
@@ -52,16 +37,3 @@ def test_connection() -> dict:
             "database": result[1],
             "version": result[2],
         }
-
-
-# Instancia lazy para retrocompatibilidad
-_db = None
-
-
-def __getattr__(name: str):
-    global _db
-    if name == "db":
-        if _db is None:
-            _db = get_db()
-        return _db
-    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
