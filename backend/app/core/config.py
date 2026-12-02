@@ -6,6 +6,7 @@ class Settings(BaseSettings):
     app_env: str = "development"
 
     database_url: str | None = None
+    # db_schema: str = "gold"
     llm_api_key: str | None = None
     groq_api_key: str | None = None
     llm_model: str = "openai/gpt-oss-120b"

@@ -23,3 +23,4 @@ class QueryResponse(BaseModel):
     steps: list[AgentStep] = Field(default_factory=list)
     success: bool = True
     error: str | None = None
+    chart_url: str | None = None
