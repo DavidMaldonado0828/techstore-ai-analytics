@@ -1,46 +1,96 @@
+import logging
 import re
 from functools import lru_cache
 from typing import Any
 
 from langchain_community.agent_toolkits.sql.base import create_sql_agent
 from langchain_community.agent_toolkits.sql.toolkit import SQLDatabaseToolkit
+from langchain_core.prompts import ChatPromptTemplate, MessagesPlaceholder
+from langchain_google_genai import ChatGoogleGenerativeAI
 from langchain_groq import ChatGroq
 
+from app.agents.callbacks import AgentTelemetryCallback
 from app.agents.prompts import TECHSTORE_SYSTEM_PROMPT
 from app.core.config import settings
 from app.database.connection import get_db
 from app.schema.query import AgentStep, QueryResponse
 
+logger = logging.getLogger(__name__)
 
-@lru_cache(maxsize=1)
-def get_agent_executor():
-    api_key = settings.api_key
+
+def _build_llm(provider: str, model: str):
+    provider = provider.lower().strip()
+    api_key = settings.get_api_key(provider)
     if not api_key:
-        raise ValueError(
-            "Ni GROQ_API_KEY ni LLM_API_KEY están configuradas en las variables de entorno."
+        logger.warning(
+            "API key no configurada para el proveedor '%s'; se omite.", provider
+        )
+        return None
+
+    if provider == "groq":
+        return ChatGroq(
+            model=model,
+            groq_api_key=api_key,
+            temperature=settings.llm_temperature,
         )
 
-    db = get_db()
+    if provider == "gemini":
+        return ChatGoogleGenerativeAI(
+            model=model,
+            google_api_key=api_key,
+            temperature=settings.llm_temperature,
+        )
 
-    llm = ChatGroq(
-        model=settings.llm_model or "openai/gpt-oss-120b",
-        groq_api_key=api_key,
-        temperature=0.0,
-    )
+    raise ValueError(f"Proveedor LLM no soportado: {provider}")
 
+
+def _build_single_agent(llm, db):
     toolkit = SQLDatabaseToolkit(db=db, llm=llm)
-
-    agent_executor = create_sql_agent(
+    prompt = ChatPromptTemplate.from_messages(
+        [
+            ("system", TECHSTORE_SYSTEM_PROMPT),
+            ("human", "{input}"),
+            MessagesPlaceholder(variable_name="agent_scratchpad"),
+        ]
+    )
+    return create_sql_agent(
         llm=llm,
         toolkit=toolkit,
         verbose=True,
         agent_type="tool-calling",
-        prefix=TECHSTORE_SYSTEM_PROMPT,
+        prompt=prompt,
         agent_executor_kwargs={"return_intermediate_steps": True},
         max_iterations=10,
     )
 
-    return agent_executor
+
+@lru_cache(maxsize=1)
+def get_agent_executor():
+    db = get_db()
+    executors = []
+
+    primary_llm = _build_llm(settings.llm_provider, settings.llm_model)
+    if primary_llm is not None:
+        executors.append(_build_single_agent(primary_llm, db))
+
+    if settings.llm_fallback_provider and settings.llm_fallback_model:
+        fallback_llm = _build_llm(
+            settings.llm_fallback_provider,
+            settings.llm_fallback_model,
+        )
+        if fallback_llm is not None:
+            executors.append(_build_single_agent(fallback_llm, db))
+
+    if not executors:
+        raise ValueError(
+            "No hay ningún proveedor LLM configurado con API key válida "
+            "(revisa GROQ_API_KEY o GEMINI_API_KEY)."
+        )
+
+    if len(executors) == 1:
+        return executors[0]
+
+    return executors[0].with_fallbacks(executors[1:])
 
 
 def extract_sql_query(intermediate_steps: list[Any]) -> str | None:
@@ -64,12 +114,30 @@ def extract_sql_query(intermediate_steps: list[Any]) -> str | None:
     return None
 
 
+def _extract_answer_text(output: Any) -> str:
+    if isinstance(output, str):
+        return output
+    if isinstance(output, list):
+        parts: list[str] = []
+        for item in output:
+            if isinstance(item, dict) and "text" in item:
+                parts.append(str(item["text"]))
+            else:
+                parts.append(str(item))
+        return "\n".join(parts).strip()
+    return str(output) if output is not None else ""
+
+
 def run_techstore_agent(question: str) -> QueryResponse:
+    callback = AgentTelemetryCallback()
     try:
         agent_executor = get_agent_executor()
-        result = agent_executor.invoke({"input": question})
+        result = agent_executor.invoke(
+            {"input": question},
+            config={"callbacks": [callback]},
+        )
 
-        answer = result.get("output", "")
+        answer = _extract_answer_text(result.get("output", ""))
         raw_steps = result.get("intermediate_steps", [])
 
         formatted_steps: list[AgentStep] = []
