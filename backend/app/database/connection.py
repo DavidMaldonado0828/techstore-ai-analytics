@@ -22,7 +22,7 @@ def get_engine() -> Engine:
     @event.listens_for(engine, "connect")
     def set_search_path(dbapi_connection, _connection_record):
         with dbapi_connection.cursor() as cursor:
-            cursor.execute(f"SET search_path TO {schema}")
+            cursor.execute(f"SET search_path TO {schema}, public")
         dbapi_connection.commit()
 
     return engine

@@ -6,6 +6,7 @@ class Settings(BaseSettings):
     app_env: str = "development"
 
     database_url: str | None = None
+    database_admin_url: str | None = None
     db_schema: str = "gold"
 
     llm_provider: str = "groq"
@@ -13,6 +14,10 @@ class Settings(BaseSettings):
     llm_fallback_provider: str | None = "gemini"
     llm_fallback_model: str | None = "gemini-3.5-flash-lite"
     llm_temperature: float = 0.0
+
+    embedding_model: str = "gemini-embedding-001"
+    rag_collection_name: str = "techstore_rag"
+    rag_top_k: int = 4
 
     groq_api_key: str | None = None
     gemini_api_key: str | None = None
