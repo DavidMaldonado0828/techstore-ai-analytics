@@ -148,10 +148,7 @@ class ContextIntegrationTests(unittest.TestCase):
         )
         executor = Mock()
         executor.invoke.return_value = {"output": "Respuesta", "intermediate_steps": []}
-        with (
-            patch("app.agents.sql_agent.get_agent_executor", return_value=executor),
-            patch("app.agents.sql_agent.generate_chart_for_query", return_value=None),
-        ):
+        with patch("app.agents.sql_agent.get_agent_executor", return_value=executor):
             result = run_techstore_agent("pregunta", stable, retrieved)
 
         payload = executor.invoke.call_args.args[0]

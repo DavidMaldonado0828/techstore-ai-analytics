@@ -1,8 +1,7 @@
 import logging
 
-from app.agents.response_analyzer import (
-    analyze_query_result,
-)
+from app.agents.charts import render_chart
+from app.agents.response_analyzer import analyze_query_result
 from app.agents.sql_agent import run_techstore_agent
 from app.contracts.context import StableBusinessContext
 from app.rag.retriever import retrieve_context
@@ -39,4 +38,11 @@ def process_query(
             f"- {limitation}" for limitation in analysis.limitations
         )
     response.analysis_error = None
+    if analysis.chart_spec is not None:
+        try:
+            response.chart_url = render_chart(
+                agent_run.query_result, analysis.chart_spec
+            )
+        except Exception:
+            logger.exception("Charts no pudo renderizar la visualización")
     return response

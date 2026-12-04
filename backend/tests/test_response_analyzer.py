@@ -55,7 +55,7 @@ def mock_llm(output):
 
 
 class ResponseAnalyzerTests(unittest.TestCase):
-    def test_interprets_valid_result_and_discards_chart_spec(self):
+    def test_interprets_result_and_emits_chart_spec_in_one_provider_call(self):
         stable, retrieved = sample_contexts()
         chart_spec = ChartSpec(chart_type="bar", x_column="category", y_column="total")
         llm, structured = mock_llm(
@@ -67,11 +67,20 @@ class ResponseAnalyzerTests(unittest.TestCase):
         )
         with patch("app.agents.response_analyzer.build_llm", return_value=llm):
             analysis = analyze_query_result(
-                "Ventas por categoría", sample_result(), stable, retrieved
+                "Ventas por categoría",
+                sample_result(
+                    [
+                        {"category": "Accesorios", "total": 12},
+                        {"category": "Audio", "total": 9},
+                    ]
+                ),
+                stable,
+                retrieved,
             )
 
         self.assertEqual(analysis.answer, "Accesorios registra 12 unidades.")
-        self.assertIsNone(analysis.chart_spec)
+        self.assertEqual(analysis.chart_spec, chart_spec)
+        structured.invoke.assert_called_once()
         prompt = structured.invoke.call_args.args[0]
         self.assertIn("Ventas por categoría", prompt)
         self.assertIn(stable.content, prompt)
@@ -99,6 +108,25 @@ class ResponseAnalyzerTests(unittest.TestCase):
             any("una fila" in item.lower() for item in analysis.limitations)
         )
         self.assertIn("No inventes", structured.invoke.call_args.args[0])
+
+    def test_analyzer_rejects_chart_spec_with_missing_columns(self):
+        stable, retrieved = sample_contexts()
+        llm, _ = mock_llm(
+            AnalysisResult(
+                answer="No hay datos para ese gráfico.",
+                chart_spec=ChartSpec(
+                    chart_type="bar", x_column="missing", y_column="total"
+                ),
+            )
+        )
+        with patch("app.agents.response_analyzer.build_llm", return_value=llm):
+            analysis = analyze_query_result(
+                "Ventas", sample_result(), stable, retrieved
+            )
+        self.assertIsNone(analysis.chart_spec)
+        self.assertTrue(
+            any("columnas inexistentes" in item for item in analysis.limitations)
+        )
 
     def test_truncated_and_bounded_inputs_are_reported_as_limitations(self):
         stable, retrieved = sample_contexts()
@@ -168,7 +196,12 @@ class ResponseAnalyzerTests(unittest.TestCase):
 class QueryServiceAnalyzerIntegrationTests(unittest.TestCase):
     def setUp(self):
         self.stable, self.retrieved = sample_contexts()
-        self.query_result = sample_result()
+        self.query_result = sample_result(
+            [
+                {"category": "Accesorios", "total": 12},
+                {"category": "Audio", "total": 9},
+            ]
+        )
 
     def _agent_run(self, answer="Respuesta previa del agente."):
         return AgentRunResult(
@@ -194,22 +227,66 @@ class QueryServiceAnalyzerIntegrationTests(unittest.TestCase):
             patch(
                 "app.services.query_service.analyze_query_result",
                 return_value=AnalysisResult(
+                    chart_spec=ChartSpec(
+                        chart_type="bar", x_column="category", y_column="total"
+                    ),
                     answer="El análisis final.",
-                    limitations=["Solo se observó una fila."],
+                    limitations=["Se analizaron dos filas."],
                 ),
             ) as analyze,
+            patch(
+                "app.services.query_service.render_chart", return_value="/charts/a.png"
+            ) as render,
         ):
             response = process_query("Ventas", self.stable)
 
         self.assertEqual(
             response.answer,
-            "El análisis final.\n\nLimitaciones:\n- Solo se observó una fila.",
+            "El análisis final.\n\nLimitaciones:\n- Se analizaron dos filas.",
         )
         self.assertEqual(response.sql_query, self.query_result.executed_sql)
+        self.assertEqual(response.chart_url, "/charts/a.png")
         self.assertIsNone(response.analysis_error)
         analyze.assert_called_once_with(
             "Ventas", self.query_result, self.stable, self.retrieved
         )
+        render.assert_called_once_with(
+            self.query_result,
+            ChartSpec(chart_type="bar", x_column="category", y_column="total"),
+        )
+
+    def test_renderer_failure_keeps_text_answer_and_sql_success(self):
+        with (
+            patch(
+                "app.services.query_service.retrieve_context",
+                return_value=self.retrieved,
+            ),
+            patch(
+                "app.services.query_service.run_techstore_agent",
+                return_value=self._agent_run(),
+            ),
+            patch(
+                "app.services.query_service.analyze_query_result",
+                return_value=AnalysisResult(
+                    answer="Análisis válido.",
+                    chart_spec=ChartSpec(
+                        chart_type="bar", x_column="category", y_column="total"
+                    ),
+                ),
+            ),
+            patch(
+                "app.services.query_service.render_chart",
+                side_effect=RuntimeError("fallo del renderer"),
+            ),
+            self.assertLogs("app.services.query_service", level="ERROR"),
+        ):
+            response = process_query("Ventas", self.stable)
+
+        self.assertEqual(response.answer, "Análisis válido.")
+        self.assertTrue(response.success)
+        self.assertIsNone(response.error)
+        self.assertIsNone(response.analysis_error)
+        self.assertIsNone(response.chart_url)
 
     def test_analyzer_error_keeps_agent_answer_and_is_not_sql_error(self):
         agent_run = self._agent_run()

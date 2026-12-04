@@ -8,7 +8,6 @@ from langchain_core.prompts import ChatPromptTemplate, MessagesPlaceholder
 from langchain_core.tools import StructuredTool
 
 from app.agents.callbacks import AgentTelemetryCallback
-from app.agents.charts import generate_chart_for_query
 from app.agents.llm import build_llm as _build_llm
 from app.agents.prompts import TECHSTORE_SYSTEM_PROMPT, format_retrieved_context
 from app.contracts.context import RetrievedContext, StableBusinessContext
@@ -152,7 +151,6 @@ def run_techstore_agent(
 
         query_result = execution_trace.latest_result
         sql_query = query_result.executed_sql if query_result else None
-        chart_url = generate_chart_for_query(question, query_result)
 
         return AgentRunResult(
             response=QueryResponse(
@@ -161,7 +159,6 @@ def run_techstore_agent(
                 sql_query=sql_query,
                 steps=formatted_steps,
                 success=True,
-                chart_url=chart_url,
             ),
             query_result=query_result,
         )

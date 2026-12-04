@@ -1,12 +1,14 @@
+import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock, Mock, patch
 
 from langchain_community.agent_toolkits.sql.toolkit import SQLDatabaseToolkit
 
-import app.agents.charts as charts_module
-from app.agents.charts import generate_chart_for_query
+from app.agents import charts as charts_module
+from app.agents.charts import render_chart
 from app.agents.sql_agent import (
     SQLDatabaseToolkitWithControlledQuery,
     run_techstore_agent,
@@ -14,6 +16,7 @@ from app.agents.sql_agent import (
 from app.contracts.context import RetrievedContext, StableBusinessContext
 from app.contracts.query import SQLPlan
 from app.contracts.results import QueryColumn, QueryResult, QueryResultMetadata
+from app.contracts.visualization import ChartSpec
 from app.database import sql_executor
 from app.database.sql_executor import (
     QueryExecutionTrace,
@@ -258,9 +261,6 @@ class AgentAndChartsIntegrationTests(unittest.TestCase):
                 "app.database.sql_executor.execute_sql_plan",
                 side_effect=[SQLValidationError("consulta corregible"), query_result],
             ),
-            patch(
-                "app.agents.sql_agent.generate_chart_for_query", return_value=None
-            ) as chart,
         ):
             response = run_techstore_agent(
                 "cuantos productos?",
@@ -272,36 +272,20 @@ class AgentAndChartsIntegrationTests(unittest.TestCase):
         self.assertIn('"product_id":42', executor.observation)
         self.assertEqual(response.response.answer, "La respuesta natural del agente.")
         self.assertEqual(response.response.sql_query, sql)
-        chart.assert_called_once_with("cuantos productos?", query_result)
 
-    def test_charts_uses_supplied_result_and_does_not_execute_sql(self):
+    def test_renderer_uses_supplied_result_without_database_or_llm(self):
         query_result = QueryResult(
             executed_sql="SELECT category, total FROM gold.fact_sales",
             columns=[QueryColumn(name="category"), QueryColumn(name="total")],
             rows=[{"category": "A", "total": 2}, {"category": "B", "total": 4}],
             metadata=QueryResultMetadata(row_count=2),
         )
-        decision = Mock(recommended=True)
-        with (
-            patch("app.agents.charts._decide_chart", return_value=decision) as decide,
-            patch(
-                "app.agents.charts._render_chart", return_value="/charts/a.png"
-            ) as render,
-            patch("app.database.sql_executor.get_engine", side_effect=AssertionError),
-        ):
-            chart_url = generate_chart_for_query("ventas", query_result)
-        self.assertEqual(chart_url, "/charts/a.png")
-        self.assertFalse(hasattr(charts_module, "get_engine"))
-        self.assertFalse(hasattr(charts_module, "_fetch_sql_data"))
-        decide.assert_called_once_with(
-            "ventas",
-            ["category", "total"],
-            [("A", 2), ("B", 4)],
-            ["bar", "line", "pie", "histogram", "boxplot", "scatter"],
-        )
-        render.assert_called_once_with(
-            decision, ["category", "total"], [("A", 2), ("B", 4)]
-        )
+        spec = ChartSpec(chart_type="bar", x_column="category", y_column="total")
+        with tempfile.TemporaryDirectory() as directory:
+            with patch.object(charts_module, "CHARTS_DIR", Path(directory)):
+                chart_url = render_chart(query_result, spec)
+            self.assertTrue((Path(directory) / chart_url.rsplit("/", 1)[1]).exists())
+        self.assertTrue(chart_url.startswith("/charts/"))
 
 
 if __name__ == "__main__":

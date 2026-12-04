@@ -107,7 +107,7 @@ La herramienta SQL acepta una sentencia PostgreSQL de lectura, limita las tablas
 
 ### Response Analyzer
 
-Tras una ejecucion SQL exitosa, `process_query` invoca `analyze_query_result` con la pregunta, `QueryResult`, CAG y RAG. La respuesta del Analyzer reemplaza la respuesta natural provisional del agente y sus limitaciones se agregan al texto final. Charts conserva la seleccion y renderizado de graficas; `chart_spec` del Analyzer se descarta. Si falla el Analyzer, se conserva la respuesta del agente y se informa en `analysis_error`, separado de los errores SQL de `error`.
+Tras una ejecucion SQL exitosa, el Response Analyzer interpreta los datos y puede producir una `ChartSpec` opcional. El Analyzer elige la visualizacion en la misma llamada LLM que redacta el analisis; Pydantic valida el contrato y el Analyzer comprueba que sus columnas y datos sean utilizables. `render_chart` solo dibuja la especificacion recibida. Si no hay decision o falla el renderizado, la respuesta textual se conserva sin marcar error SQL o de analisis.
 
 ---
 
