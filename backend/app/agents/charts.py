@@ -6,11 +6,10 @@ from typing import Any
 
 import matplotlib
 import yaml
-from sqlalchemy import text
 
+from app.contracts.results import QueryResult
 from app.contracts.visualization import ChartDecision, ChartType
 from app.core.config import settings
-from app.database.connection import get_engine
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
@@ -31,20 +30,6 @@ def load_response_config() -> dict[str, Any]:
     if not RESPONSE_CONFIG_PATH.exists():
         return {}
     return yaml.safe_load(RESPONSE_CONFIG_PATH.read_text(encoding="utf-8")) or {}
-
-
-def _fetch_sql_data(sql_query: str) -> tuple[list[str], list[tuple[Any, ...]]]:
-    cleaned = sql_query.strip().rstrip(";")
-    upper = cleaned.upper()
-    if not (upper.startswith("SELECT") or upper.startswith("WITH")):
-        return [], []
-
-    engine = get_engine()
-    with engine.connect() as conn:
-        result = conn.execute(text(cleaned))
-        columns = list(result.keys())
-        rows = result.fetchmany(50)
-    return columns, rows
 
 
 def _to_float(value: Any) -> float | None:
@@ -257,8 +242,10 @@ def _render_chart(
         plt.close(fig)
 
 
-def generate_chart_for_query(question: str, sql_query: str | None) -> str | None:
-    if not sql_query:
+def generate_chart_for_query(
+    question: str, query_result: QueryResult | None
+) -> str | None:
+    if query_result is None:
         return None
 
     config = load_response_config()
@@ -267,7 +254,10 @@ def generate_chart_for_query(question: str, sql_query: str | None) -> str | None
         return None
 
     try:
-        columns, rows = _fetch_sql_data(sql_query)
+        columns = [column.name for column in query_result.columns]
+        rows = [
+            tuple(row.get(column) for column in columns) for row in query_result.rows
+        ]
         if not columns or not rows:
             return None
 

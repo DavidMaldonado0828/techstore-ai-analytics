@@ -1,11 +1,11 @@
 import logging
-import re
 from functools import lru_cache
 from typing import Any
 
 from langchain_community.agent_toolkits.sql.base import create_sql_agent
 from langchain_community.agent_toolkits.sql.toolkit import SQLDatabaseToolkit
 from langchain_core.prompts import ChatPromptTemplate, MessagesPlaceholder
+from langchain_core.tools import StructuredTool
 from langchain_google_genai import ChatGoogleGenerativeAI
 from langchain_groq import ChatGroq
 
@@ -15,9 +15,35 @@ from app.agents.prompts import TECHSTORE_SYSTEM_PROMPT, format_retrieved_context
 from app.contracts.context import RetrievedContext, StableBusinessContext
 from app.core.config import settings
 from app.database.connection import get_db
+from app.database.sql_executor import (
+    QueryExecutionTrace,
+    bind_query_trace,
+    execute_agent_sql,
+    reset_query_trace,
+)
 from app.schema.query import AgentStep, QueryResponse
 
 logger = logging.getLogger(__name__)
+
+
+class SQLDatabaseToolkitWithControlledQuery(SQLDatabaseToolkit):
+    """Conserva herramientas de catálogo y reemplaza la ejecución estándar."""
+
+    def get_tools(self):
+        tools = [tool for tool in super().get_tools() if tool.name != "sql_db_query"]
+        tools.append(
+            StructuredTool.from_function(
+                func=execute_agent_sql,
+                name="sql_db_query",
+                description=(
+                    "Ejecuta una única consulta SELECT después de validar sus tablas "
+                    "y operaciones permitidas. Devuelve filas JSON y avisa si se "
+                    "truncaron. Usa query para el SQL y parameters para valores "
+                    "enlazados."
+                ),
+            )
+        )
+        return tools
 
 
 def _build_llm(provider: str, model: str):
@@ -47,7 +73,6 @@ def _build_llm(provider: str, model: str):
 
 
 def _build_single_agent(llm, db):
-    toolkit = SQLDatabaseToolkit(db=db, llm=llm)
     prompt = ChatPromptTemplate.from_messages(
         [
             ("system", TECHSTORE_SYSTEM_PROMPT),
@@ -57,12 +82,13 @@ def _build_single_agent(llm, db):
     )
     return create_sql_agent(
         llm=llm,
-        toolkit=toolkit,
+        toolkit=SQLDatabaseToolkitWithControlledQuery(db=db, llm=llm),
         verbose=True,
         agent_type="tool-calling",
         prompt=prompt,
         agent_executor_kwargs={"return_intermediate_steps": True},
-        max_iterations=10,
+        max_iterations=settings.sql_agent_max_iterations,
+        max_execution_time=settings.sql_agent_max_execution_time_seconds,
     )
 
 
@@ -95,27 +121,6 @@ def get_agent_executor():
     return executors[0].with_fallbacks(executors[1:])
 
 
-def extract_sql_query(intermediate_steps: list[Any]) -> str | None:
-    for action, _observation in reversed(intermediate_steps):
-        tool = getattr(action, "tool", "")
-        tool_input = getattr(action, "tool_input", None)
-
-        if isinstance(tool_input, dict) and "query" in tool_input:
-            return str(tool_input["query"]).strip()
-
-        if isinstance(tool_input, str) and any(
-            kw in tool_input.upper() for kw in ("SELECT", "WITH", "FROM")
-        ):
-            return tool_input.strip()
-
-        if "query" in str(tool).lower() and tool_input:
-            if isinstance(tool_input, dict):
-                return str(tool_input.get("query", tool_input)).strip()
-            return str(tool_input).strip()
-
-    return None
-
-
 def _extract_answer_text(output: Any) -> str:
     if isinstance(output, str):
         return output
@@ -136,6 +141,8 @@ def run_techstore_agent(
     retrieved_context: RetrievedContext,
 ) -> QueryResponse:
     callback = AgentTelemetryCallback()
+    execution_trace = QueryExecutionTrace()
+    trace_token = bind_query_trace(execution_trace)
     try:
         agent_executor = get_agent_executor()
         result = agent_executor.invoke(
@@ -163,15 +170,9 @@ def run_techstore_agent(
                 )
             )
 
-        sql_query = extract_sql_query(raw_steps)
-        if not sql_query:
-            match = re.search(
-                r"```sql\s*(SELECT[\s\S]*?);?\s*```", answer, re.IGNORECASE
-            )
-            if match:
-                sql_query = match.group(1).strip()
-
-        chart_url = generate_chart_for_query(question, sql_query)
+        query_result = execution_trace.latest_result
+        sql_query = query_result.executed_sql if query_result else None
+        chart_url = generate_chart_for_query(question, query_result)
 
         return QueryResponse(
             question=question,
@@ -190,3 +191,5 @@ def run_techstore_agent(
             success=False,
             error=str(e),
         )
+    finally:
+        reset_query_trace(trace_token)

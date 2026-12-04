@@ -19,6 +19,12 @@ class Settings(BaseSettings):
     rag_collection_name: str = "techstore_rag"
     rag_top_k: int = 4
 
+    sql_max_rows: int = 500
+    sql_statement_timeout_ms: int = 10000
+    sql_max_rejected_attempts: int = 3
+    sql_agent_max_iterations: int = 10
+    sql_agent_max_execution_time_seconds: int = 120
+
     groq_api_key: str | None = None
     gemini_api_key: str | None = None
     llm_api_key: str | None = None  # retrocompatibilidad opcional
