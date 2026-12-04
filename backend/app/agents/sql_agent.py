@@ -1,53 +1,67 @@
 import logging
-import re
+from dataclasses import dataclass
 from functools import lru_cache
 from typing import Any
 
 from langchain_community.agent_toolkits.sql.base import create_sql_agent
 from langchain_community.agent_toolkits.sql.toolkit import SQLDatabaseToolkit
 from langchain_core.prompts import ChatPromptTemplate, MessagesPlaceholder
-from langchain_google_genai import ChatGoogleGenerativeAI
-from langchain_groq import ChatGroq
+from langchain_core.tools import StructuredTool
+from sqlalchemy.exc import (
+    DisconnectionError,
+    InterfaceError,
+    OperationalError,
+    TimeoutError,
+)
 
 from app.agents.callbacks import AgentTelemetryCallback
-from app.agents.charts import generate_chart_for_query
-from app.agents.prompts import TECHSTORE_SYSTEM_PROMPT
+from app.agents.llm import build_llm as _build_llm
+from app.agents.prompts import TECHSTORE_SYSTEM_PROMPT, format_retrieved_context
+from app.contracts.context import RetrievedContext, StableBusinessContext
+from app.contracts.results import QueryResult
 from app.core.config import settings
+from app.core.observability import current_request_id, measure, request_log_context
 from app.database.connection import get_db
-from app.rag.retriever import retrieve_context
+from app.database.sql_executor import (
+    QueryExecutionTrace,
+    bind_query_trace,
+    execute_agent_sql,
+    reset_query_trace,
+)
 from app.schema.query import AgentStep, QueryResponse
 
 logger = logging.getLogger(__name__)
 
 
-def _build_llm(provider: str, model: str):
-    provider = provider.lower().strip()
-    api_key = settings.get_api_key(provider)
-    if not api_key:
-        logger.warning(
-            "API key no configurada para el proveedor '%s'; se omite.", provider
-        )
-        return None
+@dataclass(frozen=True)
+class AgentRunResult:
+    """Respuesta técnica del agente y último resultado SQL exitoso de la petición."""
 
-    if provider == "groq":
-        return ChatGroq(
-            model=model,
-            groq_api_key=api_key,
-            temperature=settings.llm_temperature,
-        )
+    response: QueryResponse
+    query_result: QueryResult | None = None
 
-    if provider == "gemini":
-        return ChatGoogleGenerativeAI(
-            model=model,
-            google_api_key=api_key,
-            temperature=settings.llm_temperature,
-        )
 
-    raise ValueError(f"Proveedor LLM no soportado: {provider}")
+class SQLDatabaseToolkitWithControlledQuery(SQLDatabaseToolkit):
+    """Conserva herramientas de catálogo y reemplaza la ejecución estándar."""
+
+    def get_tools(self):
+        tools = [tool for tool in super().get_tools() if tool.name != "sql_db_query"]
+        tools.append(
+            StructuredTool.from_function(
+                func=execute_agent_sql,
+                name="sql_db_query",
+                description=(
+                    "Ejecuta una única consulta SELECT después de validar sus tablas "
+                    "y operaciones permitidas. Devuelve filas JSON y avisa si se "
+                    "truncaron. Usa query para el SQL y parameters para valores "
+                    "enlazados."
+                ),
+            )
+        )
+        return tools
 
 
 def _build_single_agent(llm, db):
-    toolkit = SQLDatabaseToolkit(db=db, llm=llm)
     prompt = ChatPromptTemplate.from_messages(
         [
             ("system", TECHSTORE_SYSTEM_PROMPT),
@@ -57,12 +71,13 @@ def _build_single_agent(llm, db):
     )
     return create_sql_agent(
         llm=llm,
-        toolkit=toolkit,
+        toolkit=SQLDatabaseToolkitWithControlledQuery(db=db, llm=llm),
         verbose=True,
         agent_type="tool-calling",
         prompt=prompt,
         agent_executor_kwargs={"return_intermediate_steps": True},
-        max_iterations=10,
+        max_iterations=settings.sql_agent_max_iterations,
+        max_execution_time=settings.sql_agent_max_execution_time_seconds,
     )
 
 
@@ -95,27 +110,6 @@ def get_agent_executor():
     return executors[0].with_fallbacks(executors[1:])
 
 
-def extract_sql_query(intermediate_steps: list[Any]) -> str | None:
-    for action, _observation in reversed(intermediate_steps):
-        tool = getattr(action, "tool", "")
-        tool_input = getattr(action, "tool_input", None)
-
-        if isinstance(tool_input, dict) and "query" in tool_input:
-            return str(tool_input["query"]).strip()
-
-        if isinstance(tool_input, str) and any(
-            kw in tool_input.upper() for kw in ("SELECT", "WITH", "FROM")
-        ):
-            return tool_input.strip()
-
-        if "query" in str(tool).lower() and tool_input:
-            if isinstance(tool_input, dict):
-                return str(tool_input.get("query", tool_input)).strip()
-            return str(tool_input).strip()
-
-    return None
-
-
 def _extract_answer_text(output: Any) -> str:
     if isinstance(output, str):
         return output
@@ -130,15 +124,57 @@ def _extract_answer_text(output: Any) -> str:
     return str(output) if output is not None else ""
 
 
-def run_techstore_agent(question: str) -> QueryResponse:
-    callback = AgentTelemetryCallback()
+_DATABASE_UNAVAILABLE_ERROR_TYPES = {
+    "OperationalError",
+    "InterfaceError",
+    "DisconnectionError",
+    "TimeoutError",
+}
+
+
+def _has_database_unavailable_step(steps: list[tuple[Any, Any]]) -> bool:
+    for action, observation in steps:
+        if getattr(action, "tool", None) != "sql_db_query":
+            continue
+        if not isinstance(observation, str):
+            continue
+        prefix = "Error de ejecución SQL ("
+        if not observation.startswith(prefix):
+            continue
+        error_type = observation[len(prefix) :].partition(")")[0]
+        if error_type in _DATABASE_UNAVAILABLE_ERROR_TYPES:
+            return True
+    return False
+
+
+def _is_database_unavailable_error(error: Exception) -> bool:
+    return isinstance(
+        error,
+        (OperationalError, InterfaceError, DisconnectionError, TimeoutError),
+    )
+
+
+def run_techstore_agent(
+    question: str,
+    stable_context: StableBusinessContext,
+    retrieved_context: RetrievedContext,
+) -> AgentRunResult:
+    callback = AgentTelemetryCallback(component="sql_agent")
+    execution_trace = QueryExecutionTrace()
+    trace_token = bind_query_trace(execution_trace)
     try:
-        agent_executor = get_agent_executor()
-        rag_context = retrieve_context(question)
-        result = agent_executor.invoke(
-            {"input": question, "rag_context": rag_context},
-            config={"callbacks": [callback]},
-        )
+        with measure("sql_agent"):
+            agent_executor = get_agent_executor()
+            result = agent_executor.invoke(
+                {
+                    "input": question,
+                    "cag_version": stable_context.version,
+                    "cag_source": stable_context.source or "no especificada",
+                    "stable_business_context": stable_context.content,
+                    "rag_context": format_retrieved_context(retrieved_context),
+                },
+                config={"callbacks": [callback]},
+            )
 
         answer = _extract_answer_text(result.get("output", ""))
         raw_steps = result.get("intermediate_steps", [])
@@ -154,30 +190,60 @@ def run_techstore_agent(question: str) -> QueryResponse:
                 )
             )
 
-        sql_query = extract_sql_query(raw_steps)
-        if not sql_query:
-            match = re.search(
-                r"```sql\s*(SELECT[\s\S]*?);?\s*```", answer, re.IGNORECASE
+        query_result = execution_trace.latest_result
+        sql_query = query_result.executed_sql if query_result else None
+
+        if query_result is None and _has_database_unavailable_step(raw_steps):
+            return AgentRunResult(
+                response=QueryResponse(
+                    question=question,
+                    answer="No fue posible consultar la base de datos en este momento.",
+                    success=False,
+                    error="La base de datos no está disponible.",
+                    error_code="sql_unavailable",
+                    steps=formatted_steps,
+                )
             )
-            if match:
-                sql_query = match.group(1).strip()
 
-        chart_url = generate_chart_for_query(question, sql_query)
-
-        return QueryResponse(
-            question=question,
-            answer=answer,
-            sql_query=sql_query,
-            steps=formatted_steps,
-            success=True,
-            chart_url=chart_url,
+        return AgentRunResult(
+            response=QueryResponse(
+                question=question,
+                answer=answer,
+                sql_query=sql_query,
+                steps=formatted_steps,
+                success=True,
+            ),
+            query_result=query_result,
         )
-    except Exception as e:
-        return QueryResponse(
-            question=question,
-            answer=f"Error al procesar la consulta con el agente: {str(e)}",
-            sql_query=None,
-            steps=[],
-            success=False,
-            error=str(e),
+    except Exception as exc:
+        database_unavailable = _is_database_unavailable_error(exc)
+        logger.error(
+            "SQL Agent failed error_type=%s classification=%s request_id=%s",
+            type(exc).__name__,
+            "sql_unavailable" if database_unavailable else "agent_error",
+            current_request_id(),
+            extra=request_log_context(),
         )
+        return AgentRunResult(
+            response=QueryResponse(
+                question=question,
+                answer=(
+                    "No fue posible consultar la base de datos en este momento."
+                    if database_unavailable
+                    else "No fue posible completar la consulta en este momento."
+                ),
+                sql_query=None,
+                steps=[],
+                success=False,
+                error=(
+                    "La base de datos no está disponible."
+                    if database_unavailable
+                    else "El agente no pudo completar la consulta."
+                ),
+                error_code=(
+                    "sql_unavailable" if database_unavailable else "agent_error"
+                ),
+            )
+        )
+    finally:
+        reset_query_trace(trace_token)

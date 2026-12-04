@@ -14,7 +14,6 @@ logger = logging.getLogger(__name__)
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 DOCS_DIR = PROJECT_ROOT / "docs"
 DOC_FILES = (
-    "business_rules.md",
     "database_schema.md",
     "glossary.md",
 )
@@ -44,7 +43,6 @@ def build_documents() -> list[Document]:
         text = (
             f"Ejemplo SQL ({example['topic']}):\n"
             f"Pregunta típica: {example['question']}\n"
-            f"Regla de negocio: {example['rule']}\n"
             f"SQL de referencia:\n{example['sql']}"
         )
         documents.append(

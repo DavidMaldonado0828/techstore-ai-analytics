@@ -47,6 +47,7 @@ flowchart TB
         Retriever["RAG Retriever (rag/retriever.py)\ngemini-embedding-001"]
         Prompt["System Prompt (agents/prompts.py)\nCAG + Guardrail + {rag_context}"]
         Agent["SQL Agent ReAct (agents/sql_agent.py)\ncreate_sql_agent + SQLDatabaseToolkit"]
+        SQLGuard["sql_db_query controlada\nSQLGlot PostgreSQL + executor de solo lectura"]
         Callbacks["AgentTelemetryCallback (agents/callbacks.py)"]
         Primary["LLM Principal\nGroq: openai/gpt-oss-120b"]
         Fallback["LLM Respaldo (.with_fallbacks)\nGemini: gemini-3.5-flash-lite"]
@@ -67,9 +68,12 @@ flowchart TB
     Retriever -->|Top-K contexto| Prompt
     Prompt --> Agent
     Agent <--> Callbacks
+    Agent --> SQLGuard
+    SQLGuard -->|SELECT validado| Gold
+    Gold -->|QueryResult| SQLGuard
     Agent --> Primary
     Primary -.->|Error / Rate limit| Fallback
-    Agent -->|Introspección & SELECT| Gold
+    Agent -->|Introspeccion de esquema| Gold
     Docs --> Ingest -->|Embeddings admin única vez| PgVector
 ```
 
@@ -93,10 +97,17 @@ flowchart TB
 4. El agente inicia el loop **ReAct** con `Groq` (o salta automáticamente a `Gemini` si ocurre un error o límite de cuota):
    - `sql_db_list_tables`: verifica las 8 tablas de `gold`.
    - `sql_db_schema`: inspecciona columnas y filas de muestra.
-   - `sql_db_query_checker`: valida sintaxis del SQL antes de ejecutar.
-   - `sql_db_query`: ejecuta la consulta `SELECT` en Neon.
+   - `sql_db_query_checker`: revisa la consulta como apoyo al agente.
+   - `sql_db_query`: herramienta propia que crea `SQLPlan`, valida con SQLGlot y ejecuta en una transaccion PostgreSQL de solo lectura. Devuelve `QueryResult` al agente y permite corregir rechazos dentro del limite configurado.
 5. `AgentTelemetryCallback` registra en logs cada llamada, fallo y modelo utilizado.
-6. La API devuelve un JSON `QueryResponse` con `question`, `answer`, `sql_query`, `steps`, `success` y `error`.
+6. El agente produce una respuesta natural provisional. Si ejecuta varias consultas correctamente, `sql_query` y la grafica usan la ultima ejecucion exitosa; charts consume su `QueryResult` y no vuelve a consultar Neon.
+7. La API devuelve `QueryResponse` con `question`, `answer`, `sql_query`, `steps`, `success`, `error` y `analysis_error`.
+
+La herramienta SQL acepta una sentencia PostgreSQL de lectura, limita las tablas a `GOLD_TABLES`, rechaza escrituras, bloqueos, funciones no autorizadas y sentencias multiples, y ejecuta con `SET TRANSACTION READ ONLY` y `statement_timeout`. El limite de filas se aplica al resultado recuperado, sin reescribir el SELECT; el agente recibe un aviso cuando se trunca. Estos controles complementan los permisos reales de PostgreSQL, no los sustituyen.
+
+### Response Analyzer
+
+Tras una ejecucion SQL exitosa, el Response Analyzer interpreta los datos y puede producir una `ChartSpec` opcional. El Analyzer elige la visualizacion en la misma llamada LLM que redacta el analisis; Pydantic valida el contrato y el Analyzer comprueba que sus columnas y datos sean utilizables. `render_chart` solo dibuja la especificacion recibida. Si no hay decision o falla el renderizado, la respuesta textual se conserva sin marcar error SQL o de analisis.
 
 ---
 
@@ -225,6 +236,14 @@ DATABASE_URL=postgresql+psycopg://techstore_agent:PASSWORD@HOST.neon.tech/techst
 DATABASE_ADMIN_URL=
 DB_SCHEMA=gold
 
+# LÃ­mites del agente SQL
+SQL_MAX_ROWS=500
+SQL_STATEMENT_TIMEOUT_MS=10000
+SQL_MAX_REJECTED_ATTEMPTS=3
+SQL_AGENT_MAX_ITERATIONS=10
+SQL_AGENT_MAX_EXECUTION_TIME_SECONDS=120
+RESPONSE_ANALYZER_MAX_ROWS=100
+
 # RAG (pgvector + Gemini Embeddings)
 EMBEDDING_MODEL=gemini-embedding-001
 RAG_COLLECTION_NAME=techstore_rag
@@ -241,6 +260,9 @@ LLM_TEMPERATURE=0.0
 GROQ_API_KEY=gsk_...
 GEMINI_API_KEY=...
 ```
+
+Las mÃ©tricas de consumo LLM y sus limitaciones se describen en
+[backend/LLM_USAGE_METRICS.md](backend/LLM_USAGE_METRICS.md).
 
 ### 3. Habilitar `pgvector` e ingestar conocimiento RAG (una sola vez)
 
