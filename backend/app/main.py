@@ -1,10 +1,24 @@
+from contextlib import asynccontextmanager
+from typing import AsyncIterator
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
 from app.agents.charts import CHARTS_DIR
 from app.api.router import router as api_router
+from app.context.business_context import load_stable_business_context
 from app.core.config import settings
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    app.state.stable_business_context = load_stable_business_context()
+    try:
+        yield
+    finally:
+        del app.state.stable_business_context
+
 
 app = FastAPI(
     title=settings.app_name,
@@ -16,6 +30,7 @@ API con agente de inteligencia artificial (LangChain + Groq) para consultar el m
     version="1.0.0",
     docs_url="/docs",
     redoc_url="/redoc",
+    lifespan=lifespan,
 )
 
 app.add_middleware(

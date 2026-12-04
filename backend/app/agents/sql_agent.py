@@ -11,10 +11,10 @@ from langchain_groq import ChatGroq
 
 from app.agents.callbacks import AgentTelemetryCallback
 from app.agents.charts import generate_chart_for_query
-from app.agents.prompts import TECHSTORE_SYSTEM_PROMPT
+from app.agents.prompts import TECHSTORE_SYSTEM_PROMPT, format_retrieved_context
+from app.contracts.context import RetrievedContext, StableBusinessContext
 from app.core.config import settings
 from app.database.connection import get_db
-from app.rag.retriever import retrieve_context
 from app.schema.query import AgentStep, QueryResponse
 
 logger = logging.getLogger(__name__)
@@ -130,13 +130,22 @@ def _extract_answer_text(output: Any) -> str:
     return str(output) if output is not None else ""
 
 
-def run_techstore_agent(question: str) -> QueryResponse:
+def run_techstore_agent(
+    question: str,
+    stable_context: StableBusinessContext,
+    retrieved_context: RetrievedContext,
+) -> QueryResponse:
     callback = AgentTelemetryCallback()
     try:
         agent_executor = get_agent_executor()
-        rag_context = retrieve_context(question)
         result = agent_executor.invoke(
-            {"input": question, "rag_context": rag_context},
+            {
+                "input": question,
+                "cag_version": stable_context.version,
+                "cag_source": stable_context.source or "no especificada",
+                "stable_business_context": stable_context.content,
+                "rag_context": format_retrieved_context(retrieved_context),
+            },
             config={"callbacks": [callback]},
         )
 

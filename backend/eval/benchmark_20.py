@@ -10,7 +10,8 @@ BACKEND_DIR = Path(__file__).resolve().parents[1]
 if str(BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(BACKEND_DIR))
 
-from app.agents.sql_agent import run_techstore_agent  # noqa: E402
+from app.context.business_context import load_stable_business_context  # noqa: E402
+from app.services.query_service import process_query  # noqa: E402
 
 logging.basicConfig(level=logging.WARNING)
 
@@ -225,10 +226,11 @@ def evaluate_case(case: BenchmarkCase, response) -> tuple[bool, str]:
 def run_benchmark() -> None:
     results = []
     passed = 0
+    stable_context = load_stable_business_context()
 
     for idx, case in enumerate(BENCHMARK_CASES, 1):
         print(f"[{idx:02d}/20] {case.category}: {case.question}")
-        response = run_techstore_agent(case.question)
+        response = process_query(case.question, stable_context)
         ok, reason = evaluate_case(case, response)
         if ok:
             passed += 1

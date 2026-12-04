@@ -4,6 +4,7 @@ from functools import lru_cache
 from langchain_google_genai import GoogleGenerativeAIEmbeddings
 from langchain_postgres import PGVector
 
+from app.contracts.context import RetrievedContext, RetrievedContextItem
 from app.core.config import settings
 from app.database.connection import get_engine
 
@@ -31,25 +32,30 @@ def get_vector_store() -> PGVector | None:
     )
 
 
-def retrieve_context(question: str, k: int | None = None) -> str:
+def retrieve_context(question: str, k: int | None = None) -> RetrievedContext:
     try:
         vector_store = get_vector_store()
         if vector_store is None:
-            return "No hay contexto adicional recuperado."
+            return RetrievedContext()
 
         top_k = k or settings.rag_top_k
         docs = vector_store.similarity_search(question, k=top_k)
         if not docs:
-            return "No se encontraron ejemplos o reglas adicionales relevantes."
+            return RetrievedContext()
 
-        sections: list[str] = []
-        for idx, doc in enumerate(docs, 1):
-            source = doc.metadata.get("source", "contexto")
-            sections.append(f"[{idx} | {source}]\n{doc.page_content.strip()}")
-
-        return "\n\n---\n\n".join(sections)
-    except Exception as exc:
-        logger.warning(
-            "No se pudo recuperar contexto RAG (se continúa sin RAG): %s", exc
+        return RetrievedContext(
+            items=[
+                RetrievedContextItem(
+                    content=doc.page_content.strip(),
+                    source=str(doc.metadata.get("source", "contexto")),
+                    metadata=doc.metadata,
+                )
+                for doc in docs
+            ]
         )
-        return "No hay contexto adicional recuperado."
+    except Exception as exc:
+        logger.exception(
+            "Falló la recuperación RAG para la pregunta; se continúa sin contexto: %s",
+            exc,
+        )
+        return RetrievedContext()

@@ -1,6 +1,6 @@
 from typing import TypeAlias
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 MetadataValue: TypeAlias = str | int | float | bool | None
 
@@ -21,6 +21,8 @@ class RetrievedContext(BaseModel):
 
 class StableBusinessContext(BaseModel):
     """Reglas y definiciones del negocio versionadas y relativamente estables."""
+
+    model_config = ConfigDict(frozen=True)
 
     content: str
     version: str

@@ -29,9 +29,7 @@ class ChartSpec(BaseModel):
     def validate_columns_for_type(self):
         if self.chart_type in {"bar", "line", "pie", "scatter"}:
             if not self.x_column or not self.y_column:
-                raise ValueError(
-                    f"{self.chart_type} requiere x_column y y_column"
-                )
+                raise ValueError(f"{self.chart_type} requiere x_column y y_column")
         elif self.chart_type in {"histogram", "boxplot"} and not self.y_column:
             raise ValueError(f"{self.chart_type} requiere y_column")
         return self
