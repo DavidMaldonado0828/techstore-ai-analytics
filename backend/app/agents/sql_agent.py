@@ -1,4 +1,4 @@
-import logging
+from dataclasses import dataclass
 from functools import lru_cache
 from typing import Any
 
@@ -6,13 +6,13 @@ from langchain_community.agent_toolkits.sql.base import create_sql_agent
 from langchain_community.agent_toolkits.sql.toolkit import SQLDatabaseToolkit
 from langchain_core.prompts import ChatPromptTemplate, MessagesPlaceholder
 from langchain_core.tools import StructuredTool
-from langchain_google_genai import ChatGoogleGenerativeAI
-from langchain_groq import ChatGroq
 
 from app.agents.callbacks import AgentTelemetryCallback
 from app.agents.charts import generate_chart_for_query
+from app.agents.llm import build_llm as _build_llm
 from app.agents.prompts import TECHSTORE_SYSTEM_PROMPT, format_retrieved_context
 from app.contracts.context import RetrievedContext, StableBusinessContext
+from app.contracts.results import QueryResult
 from app.core.config import settings
 from app.database.connection import get_db
 from app.database.sql_executor import (
@@ -23,7 +23,13 @@ from app.database.sql_executor import (
 )
 from app.schema.query import AgentStep, QueryResponse
 
-logger = logging.getLogger(__name__)
+
+@dataclass(frozen=True)
+class AgentRunResult:
+    """Respuesta técnica del agente y último resultado SQL exitoso de la petición."""
+
+    response: QueryResponse
+    query_result: QueryResult | None = None
 
 
 class SQLDatabaseToolkitWithControlledQuery(SQLDatabaseToolkit):
@@ -44,32 +50,6 @@ class SQLDatabaseToolkitWithControlledQuery(SQLDatabaseToolkit):
             )
         )
         return tools
-
-
-def _build_llm(provider: str, model: str):
-    provider = provider.lower().strip()
-    api_key = settings.get_api_key(provider)
-    if not api_key:
-        logger.warning(
-            "API key no configurada para el proveedor '%s'; se omite.", provider
-        )
-        return None
-
-    if provider == "groq":
-        return ChatGroq(
-            model=model,
-            groq_api_key=api_key,
-            temperature=settings.llm_temperature,
-        )
-
-    if provider == "gemini":
-        return ChatGoogleGenerativeAI(
-            model=model,
-            google_api_key=api_key,
-            temperature=settings.llm_temperature,
-        )
-
-    raise ValueError(f"Proveedor LLM no soportado: {provider}")
 
 
 def _build_single_agent(llm, db):
@@ -139,7 +119,7 @@ def run_techstore_agent(
     question: str,
     stable_context: StableBusinessContext,
     retrieved_context: RetrievedContext,
-) -> QueryResponse:
+) -> AgentRunResult:
     callback = AgentTelemetryCallback()
     execution_trace = QueryExecutionTrace()
     trace_token = bind_query_trace(execution_trace)
@@ -174,22 +154,27 @@ def run_techstore_agent(
         sql_query = query_result.executed_sql if query_result else None
         chart_url = generate_chart_for_query(question, query_result)
 
-        return QueryResponse(
-            question=question,
-            answer=answer,
-            sql_query=sql_query,
-            steps=formatted_steps,
-            success=True,
-            chart_url=chart_url,
+        return AgentRunResult(
+            response=QueryResponse(
+                question=question,
+                answer=answer,
+                sql_query=sql_query,
+                steps=formatted_steps,
+                success=True,
+                chart_url=chart_url,
+            ),
+            query_result=query_result,
         )
     except Exception as e:
-        return QueryResponse(
-            question=question,
-            answer=f"Error al procesar la consulta con el agente: {str(e)}",
-            sql_query=None,
-            steps=[],
-            success=False,
-            error=str(e),
+        return AgentRunResult(
+            response=QueryResponse(
+                question=question,
+                answer=f"Error al procesar la consulta con el agente: {str(e)}",
+                sql_query=None,
+                steps=[],
+                success=False,
+                error=str(e),
+            )
         )
     finally:
         reset_query_trace(trace_token)

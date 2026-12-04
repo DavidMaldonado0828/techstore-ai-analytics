@@ -100,10 +100,14 @@ flowchart TB
    - `sql_db_query_checker`: revisa la consulta como apoyo al agente.
    - `sql_db_query`: herramienta propia que crea `SQLPlan`, valida con SQLGlot y ejecuta en una transaccion PostgreSQL de solo lectura. Devuelve `QueryResult` al agente y permite corregir rechazos dentro del limite configurado.
 5. `AgentTelemetryCallback` registra en logs cada llamada, fallo y modelo utilizado.
-6. El agente conserva la respuesta natural final. Si ejecuto varias consultas correctamente, `sql_query` y la grafica usan la ultima ejecucion exitosa; charts consume su `QueryResult` y no vuelve a consultar Neon.
-7. La API devuelve el JSON `QueryResponse` con `question`, `answer`, `sql_query`, `steps`, `success` y `error`.
+6. El agente produce una respuesta natural provisional. Si ejecuta varias consultas correctamente, `sql_query` y la grafica usan la ultima ejecucion exitosa; charts consume su `QueryResult` y no vuelve a consultar Neon.
+7. La API devuelve `QueryResponse` con `question`, `answer`, `sql_query`, `steps`, `success`, `error` y `analysis_error`.
 
 La herramienta SQL acepta una sentencia PostgreSQL de lectura, limita las tablas a `GOLD_TABLES`, rechaza escrituras, bloqueos, funciones no autorizadas y sentencias multiples, y ejecuta con `SET TRANSACTION READ ONLY` y `statement_timeout`. El limite de filas se aplica al resultado recuperado, sin reescribir el SELECT; el agente recibe un aviso cuando se trunca. Estos controles complementan los permisos reales de PostgreSQL, no los sustituyen.
+
+### Response Analyzer
+
+Tras una ejecucion SQL exitosa, `process_query` invoca `analyze_query_result` con la pregunta, `QueryResult`, CAG y RAG. La respuesta del Analyzer reemplaza la respuesta natural provisional del agente y sus limitaciones se agregan al texto final. Charts conserva la seleccion y renderizado de graficas; `chart_spec` del Analyzer se descarta. Si falla el Analyzer, se conserva la respuesta del agente y se informa en `analysis_error`, separado de los errores SQL de `error`.
 
 ---
 
@@ -238,6 +242,7 @@ SQL_STATEMENT_TIMEOUT_MS=10000
 SQL_MAX_REJECTED_ATTEMPTS=3
 SQL_AGENT_MAX_ITERATIONS=10
 SQL_AGENT_MAX_EXECUTION_TIME_SECONDS=120
+RESPONSE_ANALYZER_MAX_ROWS=100
 
 # RAG (pgvector + Gemini Embeddings)
 EMBEDDING_MODEL=gemini-embedding-001

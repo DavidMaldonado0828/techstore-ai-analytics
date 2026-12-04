@@ -270,8 +270,8 @@ class AgentAndChartsIntegrationTests(unittest.TestCase):
 
         self.assertIn("Corrige", executor.assertion)
         self.assertIn('"product_id":42', executor.observation)
-        self.assertEqual(response.answer, "La respuesta natural del agente.")
-        self.assertEqual(response.sql_query, sql)
+        self.assertEqual(response.response.answer, "La respuesta natural del agente.")
+        self.assertEqual(response.response.sql_query, sql)
         chart.assert_called_once_with("cuantos productos?", query_result)
 
     def test_charts_uses_supplied_result_and_does_not_execute_sql(self):

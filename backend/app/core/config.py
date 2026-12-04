@@ -24,6 +24,7 @@ class Settings(BaseSettings):
     sql_max_rejected_attempts: int = 3
     sql_agent_max_iterations: int = 10
     sql_agent_max_execution_time_seconds: int = 120
+    response_analyzer_max_rows: int = 100
 
     groq_api_key: str | None = None
     gemini_api_key: str | None = None

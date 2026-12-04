@@ -8,7 +8,7 @@ from unittest.mock import Mock, patch
 from pydantic import ValidationError
 
 from app.agents.prompts import TECHSTORE_SYSTEM_PROMPT, format_retrieved_context
-from app.agents.sql_agent import run_techstore_agent
+from app.agents.sql_agent import AgentRunResult, run_techstore_agent
 from app.context.business_context import (
     STABLE_RULE_IDS,
     load_stable_business_context,
@@ -158,7 +158,7 @@ class ContextIntegrationTests(unittest.TestCase):
         self.assertEqual(payload["stable_business_context"], "Regla estable")
         self.assertEqual(payload["cag_version"], "abc123")
         self.assertIn("docs/database_schema.md", payload["rag_context"])
-        self.assertEqual(result.answer, "Respuesta")
+        self.assertEqual(result.response.answer, "Respuesta")
 
     def test_system_prompt_formats_cag_and_rag_in_distinct_sections(self):
         from langchain_core.prompts import ChatPromptTemplate
@@ -224,7 +224,9 @@ class ContextIntegrationTests(unittest.TestCase):
 
         def fake_agent(question, stable_context, retrieved_context):
             seen[question] = (stable_context, retrieved_context.items[0].content)
-            return QueryResponse(question=question, answer="ok")
+            return AgentRunResult(
+                response=QueryResponse(question=question, answer="ok")
+            )
 
         with (
             patch(

@@ -7,6 +7,7 @@ from typing import Any
 import matplotlib
 import yaml
 
+from app.agents.llm import build_llm
 from app.contracts.results import QueryResult
 from app.contracts.visualization import ChartDecision, ChartType
 from app.core.config import settings
@@ -72,8 +73,6 @@ def _decide_chart(
     rows: list[tuple[Any, ...]],
     supported_types: list[str],
 ) -> ChartDecision | None:
-    from app.agents.sql_agent import _build_llm
-
     preview_rows = [dict(zip(columns, r)) for r in rows[:12]]
     prompt = (
         "Eres un especialista en visualización de datos.\n"
@@ -99,7 +98,7 @@ def _decide_chart(
     for provider, model in candidates:
         if not provider or not model:
             continue
-        llm = _build_llm(provider, model)
+        llm = build_llm(provider, model)
         if llm is None:
             continue
         try:
