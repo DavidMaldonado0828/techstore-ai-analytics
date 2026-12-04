@@ -10,6 +10,7 @@ from langchain_google_genai import ChatGoogleGenerativeAI
 from langchain_groq import ChatGroq
 
 from app.agents.callbacks import AgentTelemetryCallback
+from app.agents.charts import generate_chart_for_query
 from app.agents.prompts import TECHSTORE_SYSTEM_PROMPT
 from app.core.config import settings
 from app.database.connection import get_db
@@ -161,12 +162,15 @@ def run_techstore_agent(question: str) -> QueryResponse:
             if match:
                 sql_query = match.group(1).strip()
 
+        chart_url = generate_chart_for_query(question, sql_query)
+
         return QueryResponse(
             question=question,
             answer=answer,
             sql_query=sql_query,
             steps=formatted_steps,
             success=True,
+            chart_url=chart_url,
         )
     except Exception as e:
         return QueryResponse(

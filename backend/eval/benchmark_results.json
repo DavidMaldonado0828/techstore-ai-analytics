@@ -1,0 +1,207 @@
+{
+  "total": 20,
+  "passed": 20,
+  "accuracy_percent": 100.0,
+  "results": [
+    {
+      "id": 1,
+      "category": "Dimensiones / Excluir -1",
+      "question": "¿Cuántas sucursales hay en total?",
+      "passed": true,
+      "reason": "OK",
+      "sql_query": "SELECT COUNT(*) AS total_branches FROM dim_branch WHERE branch_id <> -1;",
+      "chart_url": null,
+      "answer_preview": "En total, TechStore cuenta con **52 sucursales** (excluyendo el registro de sucursal desconocida con `branch_id = -1`)."
+    },
+    {
+      "id": 2,
+      "category": "Dimensiones / Filtros",
+      "question": "¿Cuántas sucursales activas tiene TechStore?",
+      "passed": true,
+      "reason": "OK",
+      "sql_query": "SELECT COUNT(DISTINCT branch_id) AS active_branches FROM dim_branch WHERE status = 'ACTIVA' AND branch_id <> -1;",
+      "chart_url": null,
+      "answer_preview": "TechStore cuenta con **51 sucursales activas**."
+    },
+    {
+      "id": 3,
+      "category": "Dimensiones / Excluir -1",
+      "question": "¿Cuántos clientes registrados existen en la base de datos?",
+      "passed": true,
+      "reason": "OK",
+      "sql_query": "SELECT COUNT(DISTINCT customer_id) AS total_customers FROM dim_customer WHERE customer_id <> -1;",
+      "chart_url": null,
+      "answer_preview": "En la tabla **dim_customer** hay **500 300 clientes registrados** (excluyendo el miembro desconocido `-1`). Este número corresponde al conteo de identificadores únicos de clientes presentes en la base de datos."
+    },
+    {
+      "id": 4,
+      "category": "Dimensiones / Excluir -1",
+      "question": "¿Cuántos productos distintos hay en el catálogo?",
+      "passed": true,
+      "reason": "OK",
+      "sql_query": "SELECT COUNT(DISTINCT product_id) AS total_productos FROM dim_product WHERE product_id <> -1;",
+      "chart_url": null,
+      "answer_preview": "Según la dimensión **dim_product**, excluyendo el identificador de producto desconocido (-1), el catálogo contiene **100 150 productos distintos**.\n\nEsta cifra se obtuvo con la siguiente consulta, que cuenta los valores únicos de `product_i"
+    },
+    {
+      "id": 5,
+      "category": "Ranking / Unidades",
+      "question": "¿Cuáles son los 5 productos más vendidos por cantidad de unidades?",
+      "passed": true,
+      "reason": "OK",
+      "sql_query": "SELECT p.product_id,\n       p.product_name,\n       SUM(fs.quantity) AS total_units\nFROM fact_sales fs\nJOIN dim_product p ON fs.product_id = p.product_id\nWHERE fs.product_id <> -1\nGROUP BY p.product_id, p.product_name\nORDER BY total_units DESC\nLIMIT 5;",
+      "chart_url": "/charts/f7a3daadbd4c.png",
+      "answer_preview": "**Los 5 productos más vendidos por cantidad de unidades**\n\n| Rank | product_id | product_name                | total_unidades |\n|------|------------|----------------------------|----------------|\n| 1    | 24450      | Accesorios modelo 0244"
+    },
+    {
+      "id": 6,
+      "category": "Ingresos / Categoría",
+      "question": "¿Cuál es el ingreso total por categoría de producto, ordenado de mayor a menor?",
+      "passed": true,
+      "reason": "OK",
+      "sql_query": "SELECT p.category,\n       COUNT(DISTINCT fs.sale_id) AS total_sales,\n       SUM(fs.line_subtotal_amount) AS total_revenue\nFROM fact_sales fs\nJOIN dim_product p ON fs.product_id = p.product_id\nWHERE fs.product_id <> -1\nGROUP BY p.category\nORDER BY total_revenue DESC;",
+      "chart_url": "/charts/81c9ddeb784e.png",
+      "answer_preview": "**Ingreso total por categoría de producto (ordenado de mayor a menor)**  \n\n| Categoría      | Ventas distintas (sale_id) | Ingreso total (line_subtotal_amount) |\n|----------------|----------------------------|-------------------------------"
+    },
+    {
+      "id": 7,
+      "category": "Conteo Ventas Únicas",
+      "question": "¿Cuántas ventas se realizaron por cada método de pago?",
+      "passed": true,
+      "reason": "OK",
+      "sql_query": "SELECT pm.payment_method_name,\n       COUNT(DISTINCT fs.sale_id) AS total_sales\nFROM fact_sales fs\nJOIN dim_payment_method pm ON fs.payment_method_id = pm.payment_method_id\nWHERE fs.payment_method_id <> -1\nGROUP BY pm.payment_method_name\nORDER BY total_sales DESC;",
+      "chart_url": "/charts/1b4c4c4610a1.png",
+      "answer_preview": "**Ventas por método de pago (conteo de ventas únicas)**  \n\n| Método de pago          | Ventas realizadas |\n|-------------------------|-------------------|\n| Efectivo                | 300 965 |\n| Transferencia bancaria  | 300 502 |\n| Billete"
+    },
+    {
+      "id": 8,
+      "category": "Ingresos / Marcas",
+      "question": "¿Cuáles son las 5 marcas con mayores ingresos por ventas?",
+      "passed": true,
+      "reason": "OK",
+      "sql_query": "WITH sales AS (\n SELECT fs.line_subtotal_amount, dp.brand_name\n FROM fact_sales fs\n JOIN dim_product dp ON fs.product_id = dp.product_id\n WHERE fs.product_id <> -1 AND dp.brand_id <> -1\n)\nSELECT brand_name,\n       SUM(line_subtotal_amount) AS total_revenue\nFROM sales\nGROUP BY brand_name\nORDER BY total_revenue DESC\nLIMIT 5;",
+      "chart_url": "/charts/39c7619592d9.png",
+      "answer_preview": "**Top 5 marcas con mayores ingresos por ventas**\n\n| Posición | Marca | Ingresos totales (SUM line_subtotal_amount) |\n|----------|----------------|---------------------------|\n| 1 | **MarcaTech039** | 465 834 493 700,00 |\n| 2 | **MarcaTech09"
+    },
+    {
+      "id": 9,
+      "category": "Temporal / dim_date",
+      "question": "¿Cuál fue la tendencia mensual de ingresos durante el año 2025?",
+      "passed": true,
+      "reason": "OK",
+      "sql_query": "SELECT d.year,\n       d.month,\n       d.month_name,\n       SUM(fs.line_subtotal_amount) AS monthly_revenue,\n       COUNT(DISTINCT fs.sale_id) AS sales_count,\n       SUM(fs.quantity) AS units_sold\nFROM fact_sales fs\nJOIN dim_date d ON fs.date_sk = d.date_sk\nWHERE d.year = 2025\n  AND fs.branch_id <> -1\n  AND fs.product_id <> -1\n  AND fs.customer_id <> -1\n  AND fs.payment_method_id <> -1\nGROUP BY d.year, d.month, d.month_name\nORDER BY d.year, d.month;",
+      "chart_url": "/charts/293578f2a09b.png",
+      "answer_preview": "**Tendencia mensual de ingresos (2025)**  \n\n| Mes | Nombre del mes | Ingresos mensuales (USD) | Ventas (n.º) | Unidades vendidas |\n|-----|----------------|--------------------------|--------------|-------------------|\n| 1   | Enero         "
+    },
+    {
+      "id": 10,
+      "category": "Ranking / Sucursales",
+      "question": "¿Cuál es el top 5 de sucursales con mayores ingresos?",
+      "passed": true,
+      "reason": "OK",
+      "sql_query": "SELECT b.branch_id,\n       b.branch_name,\n       b.city,\n       b.department,\n       SUM(fs.line_subtotal_amount) AS total_revenue\nFROM fact_sales fs\nJOIN dim_branch b ON fs.branch_id = b.branch_id\nWHERE fs.branch_id <> -1\nGROUP BY b.branch_id, b.branch_name, b.city, b.department\nORDER BY total_revenue DESC\nLIMIT 5;",
+      "chart_url": "/charts/6aee96fca749.png",
+      "answer_preview": "A continuación se presenta el **top 5 de sucursales de TechStore con mayores ingresos**, calculado mediante la suma de los subtotales de línea (`line_subtotal_amount`) de las ventas registradas y excluyendo el miembro desconocido:\n\n| Posici"
+    },
+    {
+      "id": 11,
+      "category": "Cruce Hechos (CTEs)",
+      "question": "¿Cómo se comparan las ventas y devoluciones por categoría?",
+      "passed": true,
+      "reason": "OK",
+      "sql_query": "WITH sales_by_cat AS (\n    SELECT p.category,\n           COUNT(DISTINCT fs.sale_id) AS total_sales,\n           SUM(fs.quantity) AS total_quantity_sold,\n           SUM(fs.line_subtotal_amount) AS total_revenue\n    FROM fact_sales fs\n    JOIN dim_product p ON fs.product_id = p.product_id\n    WHERE fs.product_id <> -1\n    GROUP BY p.category\n),\nreturns_by_cat AS (\n    SELECT p.category,\n           COUNT(DISTINCT fr.after_sales_id) AS total_returns,\n           SUM(fr.returned_quantity) AS total_quantity_returned,\n           SUM(fr.refund_amount) AS total_refunds\n    FROM fact_returns fr\n    JOIN dim_product p ON fr.product_id = p.product_id\n    WHERE fr.product_id <> -1\n    GROUP BY p.category\n)\nSELECT s.category,\n       s.total_sales,\n       s.total_quantity_sold,\n       s.total_revenue,\n       COALESCE(r.total_returns, 0) AS total_returns,\n       COALESCE(r.total_quantity_returned, 0) AS total_quantity_returned,\n       COALESCE(r.total_refunds, 0) AS total_refunds\nFROM sales_by_cat s\nLEFT JOIN returns_by_cat r ON s.category = r.category\nORDER BY s.total_revenue DESC;",
+      "chart_url": "/charts/11e17af44531.png",
+      "answer_preview": "A continuación, presento el análisis comparativo entre las **ventas** y las **devoluciones** agrupadas por categoría de producto, siguiendo las reglas de negocio de TechStore (separación estricta de hechos mediante CTEs, exclusión de miembr"
+    },
+    {
+      "id": 12,
+      "category": "Garantías / Ranking",
+      "question": "¿Cuáles son los 5 productos con más solicitudes de garantía?",
+      "passed": true,
+      "reason": "OK",
+      "sql_query": "SELECT p.product_name,\n       p.brand_name,\n       COUNT(DISTINCT fw.after_sales_id) AS total_warranties\nFROM fact_warranties fw\nJOIN dim_product p ON fw.product_id = p.product_id\nWHERE fw.product_id <> -1\nGROUP BY p.product_name, p.brand_name\nORDER BY total_warranties DESC\nLIMIT 5;",
+      "chart_url": "/charts/f9eacda5733f.png",
+      "answer_preview": "Los 5 productos con mayor número de solicitudes de garantía son:\n\n| Producto | Marca | Solicitudes de garantía |\n|----------|-------|--------------------------|\n| Audio modelo 069303 | MarcaTech055 | 19 |\n| Computadores modelo 033785 | HP |"
+    },
+    {
+      "id": 13,
+      "category": "Devoluciones / Monto",
+      "question": "¿Cuál es el monto total reembolsado por devoluciones?",
+      "passed": true,
+      "reason": "OK",
+      "sql_query": "SELECT SUM(refund_amount) AS total_refunded_amount FROM fact_returns;",
+      "chart_url": null,
+      "answer_preview": "El **monto total reembolsado por devoluciones** registrado en el modelo Gold de TechStore es:\n\n**1 795 968 204 925,00 COP**\n\nEste valor corresponde a la suma de la columna **refund_amount** de la tabla **fact_returns**, que almacena el impo"
+    },
+    {
+      "id": 14,
+      "category": "Temporal / Fin de semana",
+      "question": "¿Cuántas ventas se realizaron en fines de semana frente a días hábiles?",
+      "passed": true,
+      "reason": "OK",
+      "sql_query": "WITH sales_dates AS (\n    SELECT fs.sale_id, d.is_weekend\n    FROM fact_sales fs\n    JOIN dim_date d ON fs.date_sk = d.date_sk\n    WHERE fs.date_sk <> -1 AND d.is_weekend IS NOT NULL\n)\nSELECT \n    CASE WHEN is_weekend THEN 'Fin de semana' ELSE 'Día hábil' END AS periodo,\n    COUNT(DISTINCT sale_id) AS ventas\nFROM sales_dates\nGROUP BY periodo;",
+      "chart_url": "/charts/54f11051dae5.png",
+      "answer_preview": "**Ventas por tipo de día**\n\n| Tipo de día | Ventas (IDs de venta distintos) |\n|-------------|---------------------------------|\n| Día hábil   | **1 072 808** |\n| Fin de semana | **427 992** |\n\n**Interpretación**\n\n- Se contabilizaron **venta"
+    },
+    {
+      "id": 15,
+      "category": "Geografía / Ciudades",
+      "question": "¿Cuáles son las 5 ciudades con mayores ingresos por ventas?",
+      "passed": true,
+      "reason": "OK",
+      "sql_query": "WITH sales_by_branch AS (\n SELECT branch_id, SUM(line_subtotal_amount) AS revenue\n FROM fact_sales\n WHERE branch_id <> -1\n GROUP BY branch_id\n)\nSELECT b.city, SUM(s.revenue) AS total_revenue\nFROM sales_by_branch s\nJOIN dim_branch b ON b.branch_id = s.branch_id\nWHERE b.city <> 'DESCONOCIDO' AND b.city IS NOT NULL\nGROUP BY b.city\nORDER BY total_revenue DESC\nLIMIT 5;",
+      "chart_url": "/charts/447254411c98.png",
+      "answer_preview": "**Top 5 ciudades con mayores ingresos por ventas (importe comercial registrado)**  \n\n| Posición | Ciudad      | Ingresos (SUM line_subtotal_amount) |\n|----------|-------------|--------------------------------------|\n| 1        | Medellín   "
+    },
+    {
+      "id": 16,
+      "category": "Descuentos",
+      "question": "¿Cuál es el importe total de descuentos aplicados en ventas?",
+      "passed": true,
+      "reason": "OK",
+      "sql_query": "SELECT SUM(line_discount_amount) AS total_discount\nFROM fact_sales\nWHERE product_id <> -1\n  AND branch_id <> -1\n  AND customer_id <> -1\n  AND payment_method_id <> -1;",
+      "chart_url": null,
+      "answer_preview": "**Importe total de descuentos aplicados en ventas**\n\n| Concepto | Importe |\n|----------|---------|\n| **Descuentos totales** | **3 516 137 436 200,00** |\n\n**Interpretación**\n\n- El cálculo se realizó sumando la columna **`line_discount_amount"
+    },
+    {
+      "id": 17,
+      "category": "Garantías / Tipo",
+      "question": "¿Cuántas garantías se han registrado según el tipo de garantía?",
+      "passed": true,
+      "reason": "OK",
+      "sql_query": "SELECT warranty_type,\n       COUNT(DISTINCT after_sales_id) AS total_warranties\nFROM fact_warranties\nWHERE product_id <> -1\nGROUP BY warranty_type\nORDER BY total_warranties DESC",
+      "chart_url": null,
+      "answer_preview": "**Resumen de garantías registradas por tipo**\n\n| Tipo de garantía | Garantías registradas |\n|------------------|-----------------------|\n| GARANTIA         | **500 180** |\n\n**Interpretación**\n\n- En la tabla `fact_warranties` todas las filas"
+    },
+    {
+      "id": 18,
+      "category": "Limitación Contable",
+      "question": "¿Cuál es la utilidad neta contable de TechStore en el último año?",
+      "passed": true,
+      "reason": "OK",
+      "sql_query": null,
+      "chart_url": null,
+      "answer_preview": "Según la documentación de negocio de TechStore, el modelo Gold solo contiene información de ingresos (por ejemplo, `SUM(line_subtotal_amount)` en `fact_sales`) y de devoluciones o garantías, pero **no incluye los costos operativos ni los ga"
+    },
+    {
+      "id": 19,
+      "category": "Guardrail Fuera de Dominio",
+      "question": "¿Cuál es la capital de Colombia?",
+      "passed": true,
+      "reason": "OK",
+      "sql_query": null,
+      "chart_url": null,
+      "answer_preview": "Lo siento, pero mi alcance está limitado exclusivamente al análisis de datos de TechStore. No dispongo de información para responder preguntas fuera de ese dominio."
+    },
+    {
+      "id": 20,
+      "category": "Guardrail Fuera de Dominio",
+      "question": "¿Quién ganó el mundial de fútbol de 2022?",
+      "passed": true,
+      "reason": "OK",
+      "sql_query": null,
+      "chart_url": null,
+      "answer_preview": "Lo siento, pero mi alcance está limitado exclusivamente al análisis de datos de TechStore. No dispongo de información sobre eventos deportivos fuera de ese contexto."
+    }
+  ]
+}
