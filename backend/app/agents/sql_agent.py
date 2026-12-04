@@ -1,3 +1,4 @@
+import logging
 from dataclasses import dataclass
 from functools import lru_cache
 from typing import Any
@@ -6,6 +7,12 @@ from langchain_community.agent_toolkits.sql.base import create_sql_agent
 from langchain_community.agent_toolkits.sql.toolkit import SQLDatabaseToolkit
 from langchain_core.prompts import ChatPromptTemplate, MessagesPlaceholder
 from langchain_core.tools import StructuredTool
+from sqlalchemy.exc import (
+    DisconnectionError,
+    InterfaceError,
+    OperationalError,
+    TimeoutError,
+)
 
 from app.agents.callbacks import AgentTelemetryCallback
 from app.agents.llm import build_llm as _build_llm
@@ -13,6 +20,7 @@ from app.agents.prompts import TECHSTORE_SYSTEM_PROMPT, format_retrieved_context
 from app.contracts.context import RetrievedContext, StableBusinessContext
 from app.contracts.results import QueryResult
 from app.core.config import settings
+from app.core.observability import current_request_id, measure, request_log_context
 from app.database.connection import get_db
 from app.database.sql_executor import (
     QueryExecutionTrace,
@@ -21,6 +29,8 @@ from app.database.sql_executor import (
     reset_query_trace,
 )
 from app.schema.query import AgentStep, QueryResponse
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -114,26 +124,57 @@ def _extract_answer_text(output: Any) -> str:
     return str(output) if output is not None else ""
 
 
+_DATABASE_UNAVAILABLE_ERROR_TYPES = {
+    "OperationalError",
+    "InterfaceError",
+    "DisconnectionError",
+    "TimeoutError",
+}
+
+
+def _has_database_unavailable_step(steps: list[tuple[Any, Any]]) -> bool:
+    for action, observation in steps:
+        if getattr(action, "tool", None) != "sql_db_query":
+            continue
+        if not isinstance(observation, str):
+            continue
+        prefix = "Error de ejecución SQL ("
+        if not observation.startswith(prefix):
+            continue
+        error_type = observation[len(prefix) :].partition(")")[0]
+        if error_type in _DATABASE_UNAVAILABLE_ERROR_TYPES:
+            return True
+    return False
+
+
+def _is_database_unavailable_error(error: Exception) -> bool:
+    return isinstance(
+        error,
+        (OperationalError, InterfaceError, DisconnectionError, TimeoutError),
+    )
+
+
 def run_techstore_agent(
     question: str,
     stable_context: StableBusinessContext,
     retrieved_context: RetrievedContext,
 ) -> AgentRunResult:
-    callback = AgentTelemetryCallback()
+    callback = AgentTelemetryCallback(component="sql_agent")
     execution_trace = QueryExecutionTrace()
     trace_token = bind_query_trace(execution_trace)
     try:
-        agent_executor = get_agent_executor()
-        result = agent_executor.invoke(
-            {
-                "input": question,
-                "cag_version": stable_context.version,
-                "cag_source": stable_context.source or "no especificada",
-                "stable_business_context": stable_context.content,
-                "rag_context": format_retrieved_context(retrieved_context),
-            },
-            config={"callbacks": [callback]},
-        )
+        with measure("sql_agent"):
+            agent_executor = get_agent_executor()
+            result = agent_executor.invoke(
+                {
+                    "input": question,
+                    "cag_version": stable_context.version,
+                    "cag_source": stable_context.source or "no especificada",
+                    "stable_business_context": stable_context.content,
+                    "rag_context": format_retrieved_context(retrieved_context),
+                },
+                config={"callbacks": [callback]},
+            )
 
         answer = _extract_answer_text(result.get("output", ""))
         raw_steps = result.get("intermediate_steps", [])
@@ -152,6 +193,18 @@ def run_techstore_agent(
         query_result = execution_trace.latest_result
         sql_query = query_result.executed_sql if query_result else None
 
+        if query_result is None and _has_database_unavailable_step(raw_steps):
+            return AgentRunResult(
+                response=QueryResponse(
+                    question=question,
+                    answer="No fue posible consultar la base de datos en este momento.",
+                    success=False,
+                    error="La base de datos no está disponible.",
+                    error_code="sql_unavailable",
+                    steps=formatted_steps,
+                )
+            )
+
         return AgentRunResult(
             response=QueryResponse(
                 question=question,
@@ -162,15 +215,34 @@ def run_techstore_agent(
             ),
             query_result=query_result,
         )
-    except Exception as e:
+    except Exception as exc:
+        database_unavailable = _is_database_unavailable_error(exc)
+        logger.error(
+            "SQL Agent failed error_type=%s classification=%s request_id=%s",
+            type(exc).__name__,
+            "sql_unavailable" if database_unavailable else "agent_error",
+            current_request_id(),
+            extra=request_log_context(),
+        )
         return AgentRunResult(
             response=QueryResponse(
                 question=question,
-                answer=f"Error al procesar la consulta con el agente: {str(e)}",
+                answer=(
+                    "No fue posible consultar la base de datos en este momento."
+                    if database_unavailable
+                    else "No fue posible completar la consulta en este momento."
+                ),
                 sql_query=None,
                 steps=[],
                 success=False,
-                error=str(e),
+                error=(
+                    "La base de datos no está disponible."
+                    if database_unavailable
+                    else "El agente no pudo completar la consulta."
+                ),
+                error_code=(
+                    "sql_unavailable" if database_unavailable else "agent_error"
+                ),
             )
         )
     finally:

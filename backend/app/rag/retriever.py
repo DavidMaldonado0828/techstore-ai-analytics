@@ -6,6 +6,11 @@ from langchain_postgres import PGVector
 
 from app.contracts.context import RetrievedContext, RetrievedContextItem
 from app.core.config import settings
+from app.core.observability import (
+    current_request_id,
+    record_error,
+    request_log_context,
+)
 from app.database.connection import get_engine
 
 logger = logging.getLogger(__name__)
@@ -15,7 +20,9 @@ logger = logging.getLogger(__name__)
 def get_vector_store() -> PGVector | None:
     if not settings.gemini_api_key or not settings.database_url:
         logger.warning(
-            "RAG deshabilitado: falta GEMINI_API_KEY o DATABASE_URL en configuración."
+            "RAG deshabilitado por configuración request_id=%s.",
+            current_request_id(),
+            extra=request_log_context(),
         )
         return None
 
@@ -54,8 +61,11 @@ def retrieve_context(question: str, k: int | None = None) -> RetrievedContext:
             ]
         )
     except Exception as exc:
-        logger.exception(
-            "Falló la recuperación RAG para la pregunta; se continúa sin contexto: %s",
-            exc,
+        record_error("rag")
+        logger.error(
+            "RAG retrieval failed; continuing without retrieved context error_type=%s request_id=%s",
+            type(exc).__name__,
+            current_request_id(),
+            extra=request_log_context(),
         )
         return RetrievedContext()

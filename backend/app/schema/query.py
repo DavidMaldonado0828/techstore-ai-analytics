@@ -2,6 +2,8 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.schema.metrics import RequestMetrics
+
 
 class QueryRequest(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True)
@@ -23,5 +25,7 @@ class QueryResponse(BaseModel):
     steps: list[AgentStep] = Field(default_factory=list)
     success: bool = True
     error: str | None = None
+    error_code: str | None = None
     analysis_error: str | None = None
     chart_url: str | None = None
+    metrics: RequestMetrics | None = None

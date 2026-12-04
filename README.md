@@ -261,6 +261,9 @@ GROQ_API_KEY=gsk_...
 GEMINI_API_KEY=...
 ```
 
+Las mÃ©tricas de consumo LLM y sus limitaciones se describen en
+[backend/LLM_USAGE_METRICS.md](backend/LLM_USAGE_METRICS.md).
+
 ### 3. Habilitar `pgvector` e ingestar conocimiento RAG (una sola vez)
 
 1. En el **SQL Editor de Neon** (con usuario administrador):

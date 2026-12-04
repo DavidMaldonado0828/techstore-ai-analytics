@@ -17,6 +17,14 @@ from sqlglot.optimizer.scope import traverse_scope
 from app.contracts.query import SQLPlan
 from app.contracts.results import QueryColumn, QueryResult, QueryResultMetadata
 from app.core.config import settings
+from app.core.observability import (
+    current_request_id,
+    measure,
+    record_sql_attempt,
+    record_sql_rejection,
+    record_sql_result,
+    request_log_context,
+)
 from app.database.connection import get_engine
 from app.database.tables import GOLD_TABLES
 
@@ -172,38 +180,46 @@ def execute_sql_plan(plan: SQLPlan) -> QueryResult:
     started = perf_counter()
 
     try:
-        with get_engine().connect() as connection:
-            transaction = connection.begin()
-            try:
-                # Debe ser la primera instrucción de la transacción PostgreSQL.
-                connection.exec_driver_sql("SET TRANSACTION READ ONLY")
-                connection.exec_driver_sql(
-                    f"SET LOCAL statement_timeout = '{timeout_ms}ms'"
-                )
-                connection.exec_driver_sql("SET LOCAL search_path TO pg_catalog, gold")
-                database_role = connection.scalar(text("SELECT current_user"))
-                if database_role != _REQUIRED_DATABASE_ROLE:
-                    raise PermissionError(
-                        f"DATABASE_URL debe autenticar como {_REQUIRED_DATABASE_ROLE}"
+        with measure("sql_execution"):
+            with get_engine().connect() as connection:
+                transaction = connection.begin()
+                try:
+                    # Debe ser la primera instrucción de la transacción PostgreSQL.
+                    connection.exec_driver_sql("SET TRANSACTION READ ONLY")
+                    connection.exec_driver_sql(
+                        f"SET LOCAL statement_timeout = '{timeout_ms}ms'"
                     )
-                statement = text(sql).execution_options(
-                    stream_results=True,
-                    max_row_buffer=max_rows + 1,
-                )
-                result = connection.execute(statement, plan.parameters or {})
-                columns = [QueryColumn(name=column) for column in result.keys()]
-                fetched = result.mappings().fetchmany(max_rows + 1)
-                truncated = len(fetched) > max_rows
-                rows = [dict(row) for row in fetched[:max_rows]]
-                transaction.commit()
-            except Exception:
-                transaction.rollback()
-                raise
-    except Exception:
-        logger.exception("Falló la ejecución controlada de SQL")
+                    connection.exec_driver_sql(
+                        "SET LOCAL search_path TO pg_catalog, gold"
+                    )
+                    database_role = connection.scalar(text("SELECT current_user"))
+                    if database_role != _REQUIRED_DATABASE_ROLE:
+                        raise PermissionError(
+                            f"DATABASE_URL debe autenticar como {_REQUIRED_DATABASE_ROLE}"
+                        )
+                    statement = text(sql).execution_options(
+                        stream_results=True,
+                        max_row_buffer=max_rows + 1,
+                    )
+                    result = connection.execute(statement, plan.parameters or {})
+                    columns = [QueryColumn(name=column) for column in result.keys()]
+                    fetched = result.mappings().fetchmany(max_rows + 1)
+                    truncated = len(fetched) > max_rows
+                    rows = [dict(row) for row in fetched[:max_rows]]
+                    transaction.commit()
+                except Exception:
+                    transaction.rollback()
+                    raise
+    except Exception as exc:
+        logger.error(
+            "Controlled SQL execution failed error_type=%s request_id=%s",
+            type(exc).__name__,
+            current_request_id(),
+            extra=request_log_context(),
+        )
         raise
 
-    return QueryResult(
+    query_result = QueryResult(
         executed_sql=sql,
         columns=columns,
         rows=rows,
@@ -213,6 +229,8 @@ def execute_sql_plan(plan: SQLPlan) -> QueryResult:
             truncated=truncated,
         ),
     )
+    record_sql_result(query_result.metadata.row_count or 0, truncated)
+    return query_result
 
 
 def execute_agent_sql(query: str, parameters: dict[str, Any] | None = None) -> str:
@@ -222,15 +240,18 @@ def execute_agent_sql(query: str, parameters: dict[str, Any] | None = None) -> s
         return "Error de seguridad: herramienta SQL fuera del contexto de peticion."
 
     try:
+        record_sql_attempt()
         plan = SQLPlan(proposed_sql=query, parameters=parameters)
         trace.plans.append(plan)
         if trace.rejected_attempts >= settings.sql_max_rejected_attempts:
+            record_sql_rejection()
             return (
                 "Consulta rechazada: se alcanzo el limite de intentos SQL invalidos. "
                 "Responde indicando que no fue posible completar la consulta."
             )
         query_result = execute_sql_plan(plan)
     except SQLValidationError as exc:
+        record_sql_rejection()
         trace.rejected_attempts += 1
         return (
             f"Consulta rechazada por la política SQL: {exc}. Corrige la consulta "

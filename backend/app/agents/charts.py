@@ -9,6 +9,11 @@ import matplotlib
 
 from app.contracts.results import QueryResult
 from app.contracts.visualization import ChartSpec
+from app.core.observability import (
+    current_request_id,
+    record_error,
+    request_log_context,
+)
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
@@ -43,7 +48,9 @@ def _valid_spec_and_rows(
         required.append(spec.x_column)
     if any(column not in columns for column in required):
         logger.info(
-            "No se renderiza el gráfico: ChartSpec refiere columnas inexistentes."
+            "No se renderiza el gráfico: ChartSpec refiere columnas inexistentes request_id=%s.",
+            current_request_id(),
+            extra=request_log_context(),
         )
         return None
 
@@ -202,6 +209,12 @@ def render_chart(query_result: QueryResult, chart_spec: ChartSpec | None) -> str
             return f"/charts/{filename}"
         finally:
             plt.close(fig)
-    except Exception:
-        logger.exception("No se pudo renderizar la gráfica solicitada")
+    except Exception as exc:
+        record_error("charts")
+        logger.error(
+            "Chart rendering failed error_type=%s request_id=%s",
+            type(exc).__name__,
+            current_request_id(),
+            extra=request_log_context(),
+        )
         return None

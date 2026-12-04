@@ -4,6 +4,12 @@ from app.agents.charts import render_chart
 from app.agents.response_analyzer import analyze_query_result
 from app.agents.sql_agent import run_techstore_agent
 from app.contracts.context import StableBusinessContext
+from app.core.observability import (
+    current_observation,
+    current_request_id,
+    measure,
+    request_log_context,
+)
 from app.rag.retriever import retrieve_context
 from app.schema.query import QueryResponse
 
@@ -14,22 +20,34 @@ def process_query(
     question: str,
     stable_context: StableBusinessContext,
 ) -> QueryResponse:
-    retrieved_context = retrieve_context(question)
+    with measure("rag"):
+        retrieved_context = retrieve_context(question)
     agent_run = run_techstore_agent(question, stable_context, retrieved_context)
     response = agent_run.response
     if not response.success or agent_run.query_result is None:
+        _attach_metrics(response)
         return response
 
     try:
-        analysis = analyze_query_result(
-            question,
-            agent_run.query_result,
-            stable_context,
-            retrieved_context,
-        )
+        with measure("analyzer"):
+            analysis = analyze_query_result(
+                question,
+                agent_run.query_result,
+                stable_context,
+                retrieved_context,
+            )
     except Exception as exc:
-        logger.exception("Response Analyzer falló; se conserva la respuesta del agente")
-        response.analysis_error = f"Response Analyzer: {exc}"
+        logger.error(
+            "Response Analyzer failed; preserving the agent answer error_type=%s request_id=%s",
+            type(exc).__name__,
+            current_request_id(),
+            extra=request_log_context(),
+        )
+        response.analysis_error = (
+            "No fue posible generar el análisis detallado; "
+            "se conserva la respuesta del agente."
+        )
+        _attach_metrics(response)
         return response
 
     response.answer = analysis.answer
@@ -40,9 +58,22 @@ def process_query(
     response.analysis_error = None
     if analysis.chart_spec is not None:
         try:
-            response.chart_url = render_chart(
-                agent_run.query_result, analysis.chart_spec
+            with measure("charts"):
+                response.chart_url = render_chart(
+                    agent_run.query_result, analysis.chart_spec
+                )
+        except Exception as exc:
+            logger.error(
+                "Charts failed; preserving the text answer error_type=%s request_id=%s",
+                type(exc).__name__,
+                current_request_id(),
+                extra=request_log_context(),
             )
-        except Exception:
-            logger.exception("Charts no pudo renderizar la visualización")
+    _attach_metrics(response)
     return response
+
+
+def _attach_metrics(response: QueryResponse) -> None:
+    observation = current_observation()
+    if observation is not None:
+        response.metrics = observation.snapshot()

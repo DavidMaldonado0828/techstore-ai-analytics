@@ -303,14 +303,15 @@ class QueryServiceAnalyzerIntegrationTests(unittest.TestCase):
                 "app.services.query_service.analyze_query_result",
                 side_effect=ResponseAnalyzerError("proveedor no disponible"),
             ),
-            self.assertLogs("app.services.query_service", level="WARNING"),
+            self.assertLogs("app.services.query_service", level="ERROR"),
         ):
             response = process_query("Ventas", self.stable)
 
         self.assertEqual(response.answer, "Respuesta previa del agente.")
         self.assertTrue(response.success)
         self.assertIsNone(response.error)
-        self.assertIn("Response Analyzer", response.analysis_error)
+        self.assertIn("análisis detallado", response.analysis_error)
+        self.assertNotIn("proveedor no disponible", response.analysis_error)
 
     def test_service_skips_analyzer_when_agent_did_not_execute_sql(self):
         agent_run = AgentRunResult(

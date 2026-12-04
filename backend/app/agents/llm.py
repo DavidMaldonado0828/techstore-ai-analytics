@@ -6,6 +6,7 @@ from langchain_google_genai import ChatGoogleGenerativeAI
 from langchain_groq import ChatGroq
 
 from app.core.config import settings
+from app.core.observability import current_request_id, request_log_context
 
 logger = logging.getLogger(__name__)
 
@@ -16,7 +17,10 @@ def build_llm(provider: str, model: str):
     api_key = settings.get_api_key(provider)
     if not api_key:
         logger.warning(
-            "API key no configurada para el proveedor '%s'; se omite.", provider
+            "API key no configurada para el proveedor '%s'; se omite request_id=%s.",
+            provider,
+            current_request_id(),
+            extra=request_log_context(),
         )
         return None
 

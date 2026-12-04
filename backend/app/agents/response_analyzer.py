@@ -7,12 +7,14 @@ from pathlib import Path
 
 import yaml
 
+from app.agents.callbacks import AgentTelemetryCallback
 from app.agents.llm import build_llm
 from app.agents.prompts import format_retrieved_context
 from app.contracts.context import RetrievedContext, StableBusinessContext
 from app.contracts.results import AnalysisResult, QueryResult
 from app.contracts.visualization import ChartSpec
 from app.core.config import settings
+from app.core.observability import current_request_id, request_log_context
 
 logger = logging.getLogger(__name__)
 RESPONSE_CONFIG_PATH = Path(__file__).resolve().parent / "response_config.yaml"
@@ -208,8 +210,11 @@ def analyze_query_result(
             if llm is None:
                 continue
             structured_llm = llm.with_structured_output(AnalysisResult)
+            callback = AgentTelemetryCallback(component="response_analyzer")
             analysis = _validate_analysis(
-                structured_llm.invoke(prompt), query_result, visualization
+                structured_llm.invoke(prompt, config={"callbacks": [callback]}),
+                query_result,
+                visualization,
             )
             analysis.limitations = list(
                 dict.fromkeys(analysis.limitations + known_limitations)
@@ -217,10 +222,12 @@ def analyze_query_result(
             return analysis
         except Exception as exc:
             logger.warning(
-                "Response Analyzer falló con %s/%s: %s",
+                "Response Analyzer falló con proveedor=%s modelo=%s error_type=%s request_id=%s",
                 provider,
                 model,
-                exc,
+                type(exc).__name__,
+                current_request_id(),
+                extra=request_log_context(),
             )
             failures.append(f"{provider}/{model}: {type(exc).__name__}")
 
