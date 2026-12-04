@@ -2,13 +2,13 @@ import logging
 import uuid
 from functools import lru_cache
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any
 
 import matplotlib
 import yaml
-from pydantic import BaseModel, Field
 from sqlalchemy import text
 
+from app.contracts.visualization import ChartDecision, ChartType
 from app.core.config import settings
 from app.database.connection import get_engine
 
@@ -23,30 +23,7 @@ RESPONSE_CONFIG_PATH = Path(__file__).resolve().parent / "response_config.yaml"
 
 PALETTE = ["#2354b8", "#e87a30", "#2e8b6a", "#8e6bc6", "#0f1b2d", "#4b5563"]
 
-ChartType = Literal["bar", "line", "pie", "histogram", "boxplot", "scatter"]
-
-
-class ChartDecision(BaseModel):
-    recommended: bool = Field(
-        description="True solo si los datos ameritan una gráfica clara; False si es un único valor o no aporta visualización."
-    )
-    chart_type: ChartType | None = Field(
-        default=None,
-        description="Tipo de gráfico más adecuado entre los soportados.",
-    )
-    title: str = Field(
-        default="", description="Título claro en español para la gráfica."
-    )
-    x_col: str | None = Field(
-        default=None,
-        description="Nombre exacto de la columna para el eje X / categorías.",
-    )
-    y_col: str | None = Field(
-        default=None,
-        description="Nombre exacto de la columna numérica para el eje Y / valores.",
-    )
-    x_label: str = Field(default="", description="Etiqueta legible del eje X.")
-    y_label: str = Field(default="", description="Etiqueta legible del eje Y.")
+__all__ = ["ChartDecision", "ChartType"]
 
 
 @lru_cache(maxsize=1)
