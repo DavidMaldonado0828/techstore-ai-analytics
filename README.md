@@ -101,7 +101,7 @@ flowchart TB
    - `sql_db_query`: herramienta propia que crea `SQLPlan`, valida con SQLGlot y ejecuta en una transaccion PostgreSQL de solo lectura. Devuelve `QueryResult` al agente y permite corregir rechazos dentro del limite configurado.
 5. `AgentTelemetryCallback` registra en logs cada llamada, fallo y modelo utilizado.
 6. El agente produce una respuesta natural provisional. Si ejecuta varias consultas correctamente, `sql_query` y la grafica usan la ultima ejecucion exitosa; charts consume su `QueryResult` y no vuelve a consultar Neon.
-7. La API devuelve `QueryResponse` con `question`, `answer`, `sql_query`, `steps`, `success`, `error` y `analysis_error`.
+7. La API devuelve `QueryResponse` con `question`, `answer`, `sql_query`, `steps`, `success`, `error`, `analysis_error`, `chart_url`, `chart_spec` y `table_data` (`columns` y `rows` del último `QueryResult` ejecutado). `chart_url` conserva la imagen de respaldo del servidor.
 
 La herramienta SQL acepta una sentencia PostgreSQL de lectura, limita las tablas a `GOLD_TABLES`, rechaza escrituras, bloqueos, funciones no autorizadas y sentencias multiples, y ejecuta con `SET TRANSACTION READ ONLY` y `statement_timeout`. El limite de filas se aplica al resultado recuperado, sin reescribir el SELECT; el agente recibe un aviso cuando se trunca. Estos controles complementan los permisos reales de PostgreSQL, no los sustituyen.
 
@@ -290,6 +290,16 @@ uvicorn app.main:app --app-dir backend --reload
 Accede a la documentación interactiva en:
 - **Swagger UI:** `http://127.0.0.1:8000/docs`
 - **Root:** `http://127.0.0.1:8000/`
+
+### 5. Ejecutar el frontend React
+
+```bash
+cd frontend
+npm install
+npm run dev
+```
+
+El cliente usa `http://127.0.0.1:8000/api/v1` por defecto. Para apuntarlo a otra instancia, crea `frontend/.env.local` con `VITE_API_URL=https://tu-api/api/v1`.
 
 ---
 

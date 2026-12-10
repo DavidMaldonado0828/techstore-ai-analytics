@@ -246,6 +246,12 @@ class QueryServiceAnalyzerIntegrationTests(unittest.TestCase):
         )
         self.assertEqual(response.sql_query, self.query_result.executed_sql)
         self.assertEqual(response.chart_url, "/charts/a.png")
+        self.assertEqual(
+            response.chart_spec,
+            ChartSpec(chart_type="bar", x_column="category", y_column="total"),
+        )
+        self.assertEqual(response.table_data.columns, self.query_result.columns)
+        self.assertEqual(response.table_data.rows, self.query_result.rows)
         self.assertIsNone(response.analysis_error)
         analyze.assert_called_once_with(
             "Ventas", self.query_result, self.stable, self.retrieved

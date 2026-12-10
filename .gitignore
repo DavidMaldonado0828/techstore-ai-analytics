@@ -8,6 +8,13 @@ venv/
 .env
 .env.*
 !.env.example
+frontend/.env
+frontend/.env.*
+!frontend/.env.example
+
+# Node and Vite
+node_modules/
+dist/
 
 # IDE
 .vscode/

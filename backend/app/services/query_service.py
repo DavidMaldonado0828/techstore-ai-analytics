@@ -11,7 +11,7 @@ from app.core.observability import (
     request_log_context,
 )
 from app.rag.retriever import retrieve_context
-from app.schema.query import QueryResponse
+from app.schema.query import QueryResponse, QueryTableData
 
 logger = logging.getLogger(__name__)
 
@@ -28,11 +28,17 @@ def process_query(
         _attach_metrics(response)
         return response
 
+    query_result = agent_run.query_result
+    response.table_data = QueryTableData(
+        columns=query_result.columns,
+        rows=query_result.rows,
+    )
+
     try:
         with measure("analyzer"):
             analysis = analyze_query_result(
                 question,
-                agent_run.query_result,
+                query_result,
                 stable_context,
                 retrieved_context,
             )
@@ -51,6 +57,7 @@ def process_query(
         return response
 
     response.answer = analysis.answer
+    response.chart_spec = analysis.chart_spec
     if analysis.limitations:
         response.answer += "\n\nLimitaciones:\n" + "\n".join(
             f"- {limitation}" for limitation in analysis.limitations
@@ -59,9 +66,7 @@ def process_query(
     if analysis.chart_spec is not None:
         try:
             with measure("charts"):
-                response.chart_url = render_chart(
-                    agent_run.query_result, analysis.chart_spec
-                )
+                response.chart_url = render_chart(query_result, analysis.chart_spec)
         except Exception as exc:
             logger.error(
                 "Charts failed; preserving the text answer error_type=%s request_id=%s",
