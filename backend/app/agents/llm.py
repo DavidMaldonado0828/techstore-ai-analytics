@@ -28,14 +28,14 @@ def build_llm(provider: str, model: str):
         return ChatGroq(
             model=model,
             groq_api_key=api_key,
-            temperature=settings.llm_temperature,
+            temperature=settings.LLM_TEMPERATURE,
         )
 
     if provider == "gemini":
         return ChatGoogleGenerativeAI(
             model=model,
             google_api_key=api_key,
-            temperature=settings.llm_temperature,
+            temperature=settings.LLM_TEMPERATURE,
         )
 
     raise ValueError(f"Proveedor LLM no soportado: {provider}")

@@ -2,6 +2,7 @@ import hashlib
 import re
 from pathlib import Path
 
+from app.agents.prompts import load_prompts_config
 from app.contracts.context import StableBusinessContext
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
@@ -53,7 +54,7 @@ def _extract_rule_sections(markdown: str) -> dict[str, str]:
 def load_stable_business_context(
     source_path: Path = BUSINESS_RULES_PATH,
 ) -> StableBusinessContext:
-    """Lee y valida una vez las reglas estables seleccionadas del documento fuente."""
+    """Valida reglas en docs/business_rules.md y construye el CAG compacto desde YAML."""
     if not source_path.is_file():
         raise RuntimeError(f"No existe la fuente obligatoria de CAG: {source_path}")
 
@@ -69,7 +70,13 @@ def load_stable_business_context(
             + ", ".join(missing)
         )
 
-    content = "\n\n".join(sections[rule_id] for rule_id in STABLE_RULE_IDS)
+    compact_map = load_prompts_config().get("cag_compact_rules", {})
+    content = "\n".join(
+        f"- {rule_id}: {compact_map[rule_id]}"
+        if rule_id in compact_map
+        else sections[rule_id]
+        for rule_id in STABLE_RULE_IDS
+    )
     if not content.strip():
         raise RuntimeError("No se pudo construir contenido válido para el CAG")
 

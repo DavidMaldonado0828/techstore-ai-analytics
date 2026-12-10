@@ -309,7 +309,7 @@ def _estimate_call_cost(call: _LLMCallRecord) -> float | None:
     if not call.usage_available or not call.provider or not call.model:
         return None
     key = f"{call.provider}/{call.model}".lower()
-    pricing = settings.llm_token_pricing.get(key)
+    pricing = settings.LLM_TOKEN_PRICING.get(key)
     if pricing is None:
         return None
 

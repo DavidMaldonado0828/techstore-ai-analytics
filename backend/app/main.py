@@ -34,7 +34,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
 
 app = FastAPI(
-    title=settings.app_name,
+    title=settings.APP_NAME,
     description="""
 ## TechStore AI Analytics API
 
@@ -95,7 +95,7 @@ app.mount("/charts", StaticFiles(directory=str(CHARTS_DIR)), name="charts")
 @app.get("/", tags=["Root"])
 def root():
     return {
-        "app": settings.app_name,
+        "app": settings.APP_NAME,
         "docs": "/docs",
         "health": "/api/v1/health",
         "queries": "/api/v1/queries",

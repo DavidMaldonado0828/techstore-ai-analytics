@@ -56,24 +56,24 @@ def build_documents() -> list[Document]:
 
 
 def ingest_documents() -> int:
-    db_url = settings.database_admin_url or settings.database_url
+    db_url = settings.DATABASE_ADMIN_URL or settings.DATABASE_URL
     if not db_url:
         raise RuntimeError(
             "Debes configurar DATABASE_ADMIN_URL (o DATABASE_URL con permisos de escritura) para ingestar."
         )
-    if not settings.gemini_api_key:
+    if not settings.GEMINI_API_KEY:
         raise RuntimeError("GEMINI_API_KEY es obligatoria para generar embeddings.")
 
     connection_url = db_url.replace("postgresql://", "postgresql+psycopg://", 1)
     embeddings = GoogleGenerativeAIEmbeddings(
-        model=settings.embedding_model,
-        google_api_key=settings.gemini_api_key,
+        model=settings.EMBEDDING_MODEL,
+        google_api_key=settings.GEMINI_API_KEY,
     )
     documents = build_documents()
 
     vector_store = PGVector(
         embeddings=embeddings,
-        collection_name=settings.rag_collection_name,
+        collection_name=settings.RAG_COLLECTION_NAME,
         connection=connection_url,
         use_jsonb=True,
         pre_delete_collection=True,
@@ -83,7 +83,7 @@ def ingest_documents() -> int:
     logger.info(
         "Ingesta RAG completada: %d documentos indexados en la colección '%s'.",
         len(documents),
-        settings.rag_collection_name,
+        settings.RAG_COLLECTION_NAME,
     )
     return len(documents)
 

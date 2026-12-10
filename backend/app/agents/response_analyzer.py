@@ -9,7 +9,7 @@ import yaml
 
 from app.agents.callbacks import AgentTelemetryCallback
 from app.agents.llm import build_llm
-from app.agents.prompts import format_retrieved_context
+from app.agents.prompts import format_retrieved_context, load_prompts_config
 from app.contracts.context import RetrievedContext, StableBusinessContext
 from app.contracts.results import AnalysisResult, QueryResult
 from app.contracts.visualization import ChartSpec
@@ -41,7 +41,7 @@ def _prepare_input(
     stable_context: StableBusinessContext,
     retrieved_context: RetrievedContext,
 ) -> tuple[str, list[str]]:
-    row_limit = max(1, int(settings.response_analyzer_max_rows))
+    row_limit = max(1, int(settings.RESPONSE_ANALYZER_MAX_ROWS))
     result_data = query_result.model_dump(mode="json")
     all_rows = result_data["rows"]
     result_data["rows"] = all_rows[:row_limit]
@@ -68,19 +68,17 @@ def _prepare_input(
             "entre observaciones."
         )
 
-    prompt = f"""Interpreta resultados analíticos de TechStore.
+    non_sql_rag = RetrievedContext(
+        items=[item for item in retrieved_context.items if item.source != "sql_example"]
+    )
+    analyzer_instructions = (
+        load_prompts_config()
+        .get("response_analyzer", {})
+        .get("instructions", "")
+        .strip()
+    )
 
-Reglas obligatorias:
-- Basa cada cifra y conclusión únicamente en la pregunta, los contextos y las filas recibidas.
-- No inventes valores, períodos, causas, tendencias ni comparaciones.
-- Cuando los datos lo permitan, identifica máximos, mínimos, variaciones y patrones; no infieras tendencias temporales sin fechas comparables.
-- Distingue observaciones directas de inferencias y señala cuando los datos no bastan.
-- No generes ni propongas SQL; la consulta ya fue ejecutada por otra herramienta.
-- Decide si los datos justifican una gráfica y, si es así, devuelve chart_spec con una ChartSpec válida.
-- Usa únicamente nombres exactos de columnas. Si no hay datos o no se cumplen los requisitos del tipo, devuelve chart_spec=null.
-- Tipos: bar/line/pie requieren categoría o eje X y métrica numérica; scatter requiere dos columnas numéricas; histogram/boxplot requieren una métrica numérica.
-- No describas la gráfica en el texto: Charts solo la renderiza.
-- Devuelve una respuesta breve en español y limitaciones concretas.
+    prompt = f"""{analyzer_instructions}
 
 Pregunta original:
 {question}
@@ -89,7 +87,7 @@ Contexto estable del negocio (CAG):
 {stable_context.content}
 
 Referencias recuperadas (RAG):
-{format_retrieved_context(retrieved_context)}
+{format_retrieved_context(non_sql_rag)}
 
 QueryResult recibido (JSON):
 {json.dumps(result_data, ensure_ascii=False, default=str)}
@@ -110,8 +108,8 @@ QueryResult recibido (JSON):
 
 def _configured_providers() -> list[tuple[str, str]]:
     configured = [
-        (settings.llm_provider, settings.llm_model),
-        (settings.llm_fallback_provider, settings.llm_fallback_model),
+        (settings.LLM_PROVIDER, settings.LLM_MODEL),
+        (settings.LLM_FALLBACK_PROVIDER, settings.LLM_FALLBACK_MODEL),
     ]
     unique: list[tuple[str, str]] = []
     for provider, model in configured:

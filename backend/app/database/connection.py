@@ -9,14 +9,14 @@ from app.database.tables import GOLD_TABLES
 
 @lru_cache(maxsize=1)
 def get_engine() -> Engine:
-    if not settings.database_url:
+    if not settings.DATABASE_URL:
         raise RuntimeError("DATABASE_URL no está configurada")
 
-    schema = settings.db_schema.strip()
+    schema = settings.DB_SCHEMA.strip()
     if not schema.isidentifier():
         raise ValueError(f"Nombre de esquema inválido: {schema}")
 
-    url = settings.database_url.replace("postgresql://", "postgresql+psycopg://", 1)
+    url = settings.DATABASE_URL.replace("postgresql://", "postgresql+psycopg://", 1)
     engine = create_engine(url, pool_pre_ping=True, pool_size=5, max_overflow=2)
 
     @event.listens_for(engine, "connect")

@@ -18,7 +18,7 @@ def health():
         return {
             "status": "healthy",
             "database": db_info,
-            "llm_model": settings.llm_model,
+            "llm_model": settings.LLM_MODEL,
         }
     except Exception as exc:
         logger.error(
@@ -32,6 +32,6 @@ def health():
             content={
                 "status": "unhealthy",
                 "database": {"error": "Database check unavailable"},
-                "llm_model": settings.llm_model,
+                "llm_model": settings.LLM_MODEL,
             },
         )
