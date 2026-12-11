@@ -108,7 +108,7 @@ class RequestObservationTests(unittest.TestCase):
         try:
             with patch.object(
                 settings,
-                "llm_token_pricing",
+                "LLM_TOKEN_PRICING",
                 {"groq/openai/gpt-oss-120b": pricing},
             ):
                 callback = AgentTelemetryCallback(component="sql_agent")
@@ -176,7 +176,7 @@ class RequestObservationTests(unittest.TestCase):
         )
         try:
             with patch.object(
-                settings, "llm_token_pricing", {"gemini/model-x": pricing}
+                settings, "LLM_TOKEN_PRICING", {"gemini/model-x": pricing}
             ):
                 callback = AgentTelemetryCallback(component="response_analyzer")
                 callback.on_llm_start(
@@ -218,7 +218,7 @@ class RequestObservationTests(unittest.TestCase):
         observation = RequestObservation(request_id="req-unpriced")
         token = bind_request(observation)
         try:
-            with patch.object(settings, "llm_token_pricing", {}):
+            with patch.object(settings, "LLM_TOKEN_PRICING", {}):
                 callback = AgentTelemetryCallback(component="sql_agent")
                 callback.on_llm_start(
                     {"id": ["langchain_groq", "ChatGroq"]},

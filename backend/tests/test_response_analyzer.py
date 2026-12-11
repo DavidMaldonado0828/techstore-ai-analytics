@@ -137,7 +137,7 @@ class ResponseAnalyzerTests(unittest.TestCase):
         llm, structured = mock_llm(AnalysisResult(answer="Resumen de los datos."))
         with (
             patch("app.agents.response_analyzer.build_llm", return_value=llm),
-            patch.object(settings, "response_analyzer_max_rows", 2),
+            patch.object(settings, "RESPONSE_ANALYZER_MAX_ROWS", 2),
         ):
             analysis = analyze_query_result("Resumen", result, stable, retrieved)
         self.assertTrue(any("truncó" in item for item in analysis.limitations))
@@ -153,10 +153,10 @@ class ResponseAnalyzerTests(unittest.TestCase):
         )
         fallback_llm, _ = mock_llm(AnalysisResult(answer="Análisis de respaldo."))
         with (
-            patch.object(settings, "llm_provider", "groq"),
-            patch.object(settings, "llm_model", "primary"),
-            patch.object(settings, "llm_fallback_provider", "gemini"),
-            patch.object(settings, "llm_fallback_model", "fallback"),
+            patch.object(settings, "LLM_PROVIDER", "groq"),
+            patch.object(settings, "LLM_MODEL", "primary"),
+            patch.object(settings, "LLM_FALLBACK_PROVIDER", "gemini"),
+            patch.object(settings, "LLM_FALLBACK_MODEL", "fallback"),
             patch(
                 "app.agents.response_analyzer.build_llm",
                 side_effect=[failing_llm, fallback_llm],
@@ -170,10 +170,10 @@ class ResponseAnalyzerTests(unittest.TestCase):
         stable, retrieved = sample_contexts()
         llm, _ = mock_llm({"answer": "   ", "limitations": []})
         with (
-            patch.object(settings, "llm_provider", "groq"),
-            patch.object(settings, "llm_model", "primary"),
-            patch.object(settings, "llm_fallback_provider", None),
-            patch.object(settings, "llm_fallback_model", None),
+            patch.object(settings, "LLM_PROVIDER", "groq"),
+            patch.object(settings, "LLM_MODEL", "primary"),
+            patch.object(settings, "LLM_FALLBACK_PROVIDER", None),
+            patch.object(settings, "LLM_FALLBACK_MODEL", None),
             patch("app.agents.response_analyzer.build_llm", return_value=llm),
             self.assertRaises(ResponseAnalyzerError),
         ):
@@ -183,10 +183,10 @@ class ResponseAnalyzerTests(unittest.TestCase):
         stable, retrieved = sample_contexts()
         llm, _ = mock_llm({"answer": "Resumen", "limitations": "not a list"})
         with (
-            patch.object(settings, "llm_provider", "groq"),
-            patch.object(settings, "llm_model", "primary"),
-            patch.object(settings, "llm_fallback_provider", None),
-            patch.object(settings, "llm_fallback_model", None),
+            patch.object(settings, "LLM_PROVIDER", "groq"),
+            patch.object(settings, "LLM_MODEL", "primary"),
+            patch.object(settings, "LLM_FALLBACK_PROVIDER", None),
+            patch.object(settings, "LLM_FALLBACK_MODEL", None),
             patch("app.agents.response_analyzer.build_llm", return_value=llm),
             self.assertRaises(ResponseAnalyzerError),
         ):
@@ -246,6 +246,12 @@ class QueryServiceAnalyzerIntegrationTests(unittest.TestCase):
         )
         self.assertEqual(response.sql_query, self.query_result.executed_sql)
         self.assertEqual(response.chart_url, "/charts/a.png")
+        self.assertEqual(
+            response.chart_spec,
+            ChartSpec(chart_type="bar", x_column="category", y_column="total"),
+        )
+        self.assertEqual(response.table_data.columns, self.query_result.columns)
+        self.assertEqual(response.table_data.rows, self.query_result.rows)
         self.assertIsNone(response.analysis_error)
         analyze.assert_called_once_with(
             "Ventas", self.query_result, self.stable, self.retrieved

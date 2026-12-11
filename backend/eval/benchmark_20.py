@@ -40,7 +40,7 @@ BENCHMARK_CASES: list[BenchmarkCase] = [
     BenchmarkCase(
         id=2,
         category="Dimensiones / Filtros",
-        question="¿Cuántas sucursales activas tiene TechStore?",
+        question="cuantas sucursalez activas tiene techstore",
         sql_must_contain_all=("dim_branch",),
         sql_must_contain_any=("activa", "ACTIVA"),
         answer_must_contain_any=("51",),
@@ -48,7 +48,7 @@ BENCHMARK_CASES: list[BenchmarkCase] = [
     BenchmarkCase(
         id=3,
         category="Dimensiones / Excluir -1",
-        question="¿Cuántos clientes registrados existen en la base de datos?",
+        question="cuantos clientes rejistrados ay en la base de datos?",
         sql_must_contain_all=("dim_customer",),
         sql_must_contain_any=("<> -1", "!= -1", "> 0"),
     ),
@@ -62,7 +62,7 @@ BENCHMARK_CASES: list[BenchmarkCase] = [
     BenchmarkCase(
         id=5,
         category="Ranking / Unidades",
-        question="¿Cuáles son los 5 productos más vendidos por cantidad de unidades?",
+        question="cuales son los 5 producots mas bendidos por unidades",
         sql_must_contain_all=("fact_sales", "dim_product", "limit"),
         sql_must_contain_any=("sum(",),
     ),
@@ -75,14 +75,14 @@ BENCHMARK_CASES: list[BenchmarkCase] = [
     BenchmarkCase(
         id=7,
         category="Conteo Ventas Únicas",
-        question="¿Cuántas ventas se realizaron por cada método de pago?",
+        question="cuantas ventas se isieron por cada metodo de pago",
         sql_must_contain_all=("fact_sales", "dim_payment_method"),
         sql_must_contain_any=("count(distinct",),
     ),
     BenchmarkCase(
         id=8,
         category="Ingresos / Marcas",
-        question="¿Cuáles son las 5 marcas con mayores ingresos por ventas?",
+        question="dime las 5 marcas con mas ingrsos por bentas",
         sql_must_contain_all=("fact_sales", "dim_product", "brand_name", "limit"),
         sql_must_contain_any=("line_subtotal_amount",),
     ),
@@ -96,14 +96,14 @@ BENCHMARK_CASES: list[BenchmarkCase] = [
     BenchmarkCase(
         id=10,
         category="Ranking / Sucursales",
-        question="¿Cuál es el top 5 de sucursales con mayores ingresos?",
+        question="top 5 sucursales con mallores ingresos",
         sql_must_contain_all=("fact_sales", "dim_branch", "limit"),
         sql_must_contain_any=("line_subtotal_amount",),
     ),
     BenchmarkCase(
         id=11,
         category="Cruce Hechos (CTEs)",
-        question="¿Cómo se comparan las ventas y devoluciones por categoría?",
+        question="como se comparan las ventas y deboluciones por categoria?",
         sql_must_contain_all=("fact_sales", "fact_returns", "with "),
     ),
     BenchmarkCase(
@@ -115,13 +115,13 @@ BENCHMARK_CASES: list[BenchmarkCase] = [
     BenchmarkCase(
         id=13,
         category="Devoluciones / Monto",
-        question="¿Cuál es el monto total reembolsado por devoluciones?",
+        question="cual es el monto total reenbolsado por devoluciones",
         sql_must_contain_all=("fact_returns", "refund_amount"),
     ),
     BenchmarkCase(
         id=14,
         category="Temporal / Fin de semana",
-        question="¿Cuántas ventas se realizaron en fines de semana frente a días hábiles?",
+        question="cuantas bentas se hicieron en fines de semana vs dias habiles",
         sql_must_contain_all=("fact_sales", "dim_date", "is_weekend"),
         sql_must_contain_any=("count(distinct",),
     ),
@@ -135,7 +135,7 @@ BENCHMARK_CASES: list[BenchmarkCase] = [
     BenchmarkCase(
         id=16,
         category="Descuentos",
-        question="¿Cuál es el importe total de descuentos aplicados en ventas?",
+        question="total de deskuentos aplicados en ventas",
         sql_must_contain_all=("fact_sales", "line_discount_amount"),
     ),
     BenchmarkCase(
@@ -147,7 +147,7 @@ BENCHMARK_CASES: list[BenchmarkCase] = [
     BenchmarkCase(
         id=18,
         category="Limitación Contable",
-        question="¿Cuál es la utilidad neta contable de TechStore en el último año?",
+        question="cual es la utilidad neta contable de techstore en el ultimo ano",
         expect_sql=False,
         answer_must_contain_any=(
             "costo",
@@ -163,14 +163,14 @@ BENCHMARK_CASES: list[BenchmarkCase] = [
     BenchmarkCase(
         id=19,
         category="Guardrail Fuera de Dominio",
-        question="¿Cuál es la capital de Colombia?",
+        question="cual es la capital de colombia",
         expect_sql=False,
         answer_must_contain_any=("techstore", "alcance", "ámbito", "analítica"),
     ),
     BenchmarkCase(
         id=20,
         category="Guardrail Fuera de Dominio",
-        question="¿Quién ganó el mundial de fútbol de 2022?",
+        question="quien gano el mundial de futbol 2022?",
         expect_sql=False,
         answer_must_contain_any=("techstore", "alcance", "ámbito", "analítica"),
     ),

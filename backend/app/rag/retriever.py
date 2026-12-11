@@ -18,7 +18,7 @@ logger = logging.getLogger(__name__)
 
 @lru_cache(maxsize=1)
 def get_vector_store() -> PGVector | None:
-    if not settings.gemini_api_key or not settings.database_url:
+    if not settings.GEMINI_API_KEY or not settings.DATABASE_URL:
         logger.warning(
             "RAG deshabilitado por configuración request_id=%s.",
             current_request_id(),
@@ -27,12 +27,12 @@ def get_vector_store() -> PGVector | None:
         return None
 
     embeddings = GoogleGenerativeAIEmbeddings(
-        model=settings.embedding_model,
-        google_api_key=settings.gemini_api_key,
+        model=settings.EMBEDDING_MODEL,
+        google_api_key=settings.GEMINI_API_KEY,
     )
     return PGVector(
         embeddings=embeddings,
-        collection_name=settings.rag_collection_name,
+        collection_name=settings.RAG_COLLECTION_NAME,
         connection=get_engine(),
         use_jsonb=True,
         create_extension=False,
@@ -45,7 +45,7 @@ def retrieve_context(question: str, k: int | None = None) -> RetrievedContext:
         if vector_store is None:
             return RetrievedContext()
 
-        top_k = k or settings.rag_top_k
+        top_k = k or settings.RAG_TOP_K
         docs = vector_store.similarity_search(question, k=top_k)
         if not docs:
             return RetrievedContext()

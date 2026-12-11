@@ -175,8 +175,8 @@ def validate_sql_plan(plan: SQLPlan) -> str:
 def execute_sql_plan(plan: SQLPlan) -> QueryResult:
     """Valida y ejecuta una consulta en una transacción PostgreSQL de solo lectura."""
     sql = validate_sql_plan(plan)
-    max_rows = max(1, int(settings.sql_max_rows))
-    timeout_ms = max(1, int(settings.sql_statement_timeout_ms))
+    max_rows = max(1, int(settings.SQL_MAX_ROWS))
+    timeout_ms = max(1, int(settings.SQL_STATEMENT_TIMEOUT_MS))
     started = perf_counter()
 
     try:
@@ -243,7 +243,7 @@ def execute_agent_sql(query: str, parameters: dict[str, Any] | None = None) -> s
         record_sql_attempt()
         plan = SQLPlan(proposed_sql=query, parameters=parameters)
         trace.plans.append(plan)
-        if trace.rejected_attempts >= settings.sql_max_rejected_attempts:
+        if trace.rejected_attempts >= settings.SQL_MAX_REJECTED_ATTEMPTS:
             record_sql_rejection()
             return (
                 "Consulta rechazada: se alcanzo el limite de intentos SQL invalidos. "

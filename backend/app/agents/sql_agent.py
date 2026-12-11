@@ -45,7 +45,11 @@ class SQLDatabaseToolkitWithControlledQuery(SQLDatabaseToolkit):
     """Conserva herramientas de catálogo y reemplaza la ejecución estándar."""
 
     def get_tools(self):
-        tools = [tool for tool in super().get_tools() if tool.name != "sql_db_query"]
+        tools = [
+            tool
+            for tool in super().get_tools()
+            if tool.name not in {"sql_db_query", "sql_db_query_checker"}
+        ]
         tools.append(
             StructuredTool.from_function(
                 func=execute_agent_sql,
@@ -76,8 +80,8 @@ def _build_single_agent(llm, db):
         agent_type="tool-calling",
         prompt=prompt,
         agent_executor_kwargs={"return_intermediate_steps": True},
-        max_iterations=settings.sql_agent_max_iterations,
-        max_execution_time=settings.sql_agent_max_execution_time_seconds,
+        max_iterations=settings.SQL_AGENT_MAX_ITERATIONS,
+        max_execution_time=settings.SQL_AGENT_MAX_EXECUTION_TIME_SECONDS,
     )
 
 
@@ -86,14 +90,14 @@ def get_agent_executor():
     db = get_db()
     executors = []
 
-    primary_llm = _build_llm(settings.llm_provider, settings.llm_model)
+    primary_llm = _build_llm(settings.LLM_PROVIDER, settings.LLM_MODEL)
     if primary_llm is not None:
         executors.append(_build_single_agent(primary_llm, db))
 
-    if settings.llm_fallback_provider and settings.llm_fallback_model:
+    if settings.LLM_FALLBACK_PROVIDER and settings.LLM_FALLBACK_MODEL:
         fallback_llm = _build_llm(
-            settings.llm_fallback_provider,
-            settings.llm_fallback_model,
+            settings.LLM_FALLBACK_PROVIDER,
+            settings.LLM_FALLBACK_MODEL,
         )
         if fallback_llm is not None:
             executors.append(_build_single_agent(fallback_llm, db))

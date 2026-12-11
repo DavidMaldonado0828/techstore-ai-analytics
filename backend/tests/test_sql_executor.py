@@ -110,8 +110,8 @@ class SQLExecutionTests(unittest.TestCase):
 
         with (
             patch.object(sql_executor, "get_engine", return_value=engine),
-            patch.object(sql_executor.settings, "sql_max_rows", 2),
-            patch.object(sql_executor.settings, "sql_statement_timeout_ms", 2500),
+            patch.object(sql_executor.settings, "SQL_MAX_ROWS", 2),
+            patch.object(sql_executor.settings, "SQL_STATEMENT_TIMEOUT_MS", 2500),
         ):
             result = execute_sql_plan(SQLPlan(proposed_sql=sql))
 
@@ -165,7 +165,7 @@ class SQLExecutionTests(unittest.TestCase):
         token = bind_query_trace(trace)
         try:
             with (
-                patch.object(sql_executor.settings, "sql_max_rejected_attempts", 2),
+                patch.object(sql_executor.settings, "SQL_MAX_REJECTED_ATTEMPTS", 2),
                 patch.object(
                     sql_executor,
                     "execute_sql_plan",
@@ -230,7 +230,7 @@ class AgentAndChartsIntegrationTests(unittest.TestCase):
         names = [tool.name for tool in tools]
         self.assertIn("sql_db_list_tables", names)
         self.assertIn("sql_db_schema", names)
-        self.assertIn("sql_db_query_checker", names)
+        self.assertNotIn("sql_db_query_checker", names)
         self.assertEqual(names.count("sql_db_query"), 1)
         self.assertIs(tools[names.index("sql_db_query")].func, execute_agent_sql)
 

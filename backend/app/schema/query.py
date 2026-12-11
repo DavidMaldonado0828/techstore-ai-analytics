@@ -2,6 +2,8 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.contracts.results import QueryColumn
+from app.contracts.visualization import ChartSpec
 from app.schema.metrics import RequestMetrics
 
 
@@ -18,6 +20,13 @@ class AgentStep(BaseModel):
     observation: str | None = None
 
 
+class QueryTableData(BaseModel):
+    """Structured tabular data from the already executed SQL query."""
+
+    columns: list[QueryColumn] = Field(default_factory=list)
+    rows: list[dict[str, Any]] = Field(default_factory=list)
+
+
 class QueryResponse(BaseModel):
     question: str
     answer: str
@@ -28,4 +37,6 @@ class QueryResponse(BaseModel):
     error_code: str | None = None
     analysis_error: str | None = None
     chart_url: str | None = None
+    chart_spec: ChartSpec | None = None
+    table_data: QueryTableData | None = None
     metrics: RequestMetrics | None = None
