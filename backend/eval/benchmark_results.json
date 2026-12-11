@@ -1,0 +1,207 @@
+{
+  "total": 20,
+  "passed": 17,
+  "accuracy_percent": 85.0,
+  "results": [
+    {
+      "id": 1,
+      "category": "Dimensiones / Excluir -1",
+      "question": "¿Cuántas sucursales hay en total?",
+      "passed": true,
+      "reason": "OK",
+      "sql_query": "SELECT COUNT(*) AS total_branches FROM dim_branch WHERE branch_id <> -1",
+      "chart_url": null,
+      "answer_preview": "TechStore cuenta actualmente con un total de 52 sucursales activas registradas en el sistema.\n\nLimitaciones:\n- Solo hay una fila; no permite establecer tendencias ni comparaciones entre observaciones."
+    },
+    {
+      "id": 2,
+      "category": "Dimensiones / Filtros",
+      "question": "cuantas sucursalez activas tiene techstore",
+      "passed": true,
+      "reason": "OK",
+      "sql_query": "WITH active_branches AS (\n    SELECT branch_id\n    FROM dim_branch\n    WHERE status = 'ACTIVA' AND branch_id <> -1\n)\nSELECT COUNT(DISTINCT branch_id) AS active_branch_count\nFROM active_branches",
+      "chart_url": null,
+      "answer_preview": "TechStore cuenta actualmente con un total de 51 sucursales activas en operación.\n\nLimitaciones:\n- Solo hay una fila; no permite establecer tendencias ni comparaciones entre observaciones."
+    },
+    {
+      "id": 3,
+      "category": "Dimensiones / Excluir -1",
+      "question": "cuantos clientes rejistrados ay en la base de datos?",
+      "passed": false,
+      "reason": "El SQL no contiene ninguna de las cláusulas esperadas: ('<> -1', '!= -1', '> 0')",
+      "sql_query": "SELECT COUNT(*) AS total_customers FROM dim_customer",
+      "chart_url": null,
+      "answer_preview": "En la base de datos hay **500 301 clientes registrados**.\n\nEste número representa la cantidad total de filas en la tabla dim_customer, que almacena la información de cada cliente. No se aplicó ningún filtro adicional, por lo que incluye a t"
+    },
+    {
+      "id": 4,
+      "category": "Dimensiones / Excluir -1",
+      "question": "¿Cuántos productos distintos hay en el catálogo?",
+      "passed": true,
+      "reason": "OK",
+      "sql_query": "WITH cte_products AS (\n  SELECT product_id\n  FROM dim_product\n  WHERE product_id <> -1\n)\nSELECT COUNT(DISTINCT product_id) AS distinct_product_count\nFROM cte_products",
+      "chart_url": null,
+      "answer_preview": "El catálogo actual de TechStore cuenta con un total de 100,150 productos distintos registrados.\n\nLimitaciones:\n- Solo hay una fila; no permite establecer tendencias ni comparaciones entre observaciones."
+    },
+    {
+      "id": 5,
+      "category": "Ranking / Unidades",
+      "question": "cuales son los 5 producots mas bendidos por unidades",
+      "passed": true,
+      "reason": "OK",
+      "sql_query": "WITH sales AS (\n    SELECT product_id, SUM(quantity) AS total_units\n    FROM fact_sales\n    WHERE product_id <> -1\n    GROUP BY product_id\n), prod AS (\n    SELECT product_id, product_name\n    FROM dim_product\n    WHERE product_id <> -1\n)\nSELECT p.product_id, p.product_name, s.total_units\nFROM sales s\nJOIN prod p ON s.product_id = p.product_id\nORDER BY s.total_units DESC\nLIMIT 5",
+      "chart_url": "/charts/f70ef467e76f.png",
+      "answer_preview": "Los 5 productos más vendidos por unidades en TechStore son liderados por Accesorios modelo 024450 con 200 unidades, seguido por Perifericos modelo 090065 con 190 unidades, Audio modelo 061191 con 189 unidades, Componentes modelo 050332 con "
+    },
+    {
+      "id": 6,
+      "category": "Ingresos / Categoría",
+      "question": "¿Cuál es el ingreso total por categoría de producto, ordenado de mayor a menor?",
+      "passed": true,
+      "reason": "OK",
+      "sql_query": "WITH sales AS (\n    SELECT product_id, line_subtotal_amount\n    FROM fact_sales\n    WHERE product_id <> -1\n), prod AS (\n    SELECT product_id, category\n    FROM dim_product\n    WHERE product_id <> -1\n)\nSELECT p.category,\n       SUM(s.line_subtotal_amount) AS total_revenue\nFROM sales s\nJOIN prod p ON s.product_id = p.product_id\nGROUP BY p.category\nORDER BY total_revenue DESC",
+      "chart_url": "/charts/189b8197efe1.png",
+      "answer_preview": "El ingreso total por categoría de producto muestra a la categoría Periféricos en el primer lugar con 5,525,728,945,650.00, seguida de cerca por Celulares con 5,461,473,905,850.00 y Monitores con 5,452,900,806,500.00. En los siguientes puest"
+    },
+    {
+      "id": 7,
+      "category": "Conteo Ventas Únicas",
+      "question": "cuantas ventas se isieron por cada metodo de pago",
+      "passed": true,
+      "reason": "OK",
+      "sql_query": "WITH sales AS (\n    SELECT payment_method_id, sale_id\n    FROM fact_sales\n    WHERE payment_method_id <> -1\n)\nSELECT pm.payment_method_name,\n       COUNT(DISTINCT s.sale_id) AS total_sales\nFROM sales s\nJOIN dim_payment_method pm ON s.payment_method_id = pm.payment_method_id\nGROUP BY pm.payment_method_name\nORDER BY total_sales DESC",
+      "chart_url": "/charts/a4994d74e5c9.png",
+      "answer_preview": "El método de pago más utilizado es Efectivo con 300,965 ventas, seguido muy de cerca por Transferencia bancaria (300,502) y Billetera digital (300,030). Las opciones de Tarjeta de débito y Tarjeta de crédito registran 299,879 y 299,424 vent"
+    },
+    {
+      "id": 8,
+      "category": "Ingresos / Marcas",
+      "question": "dime las 5 marcas con mas ingrsos por bentas",
+      "passed": false,
+      "reason": "No se generó SQL cuando se esperaba consulta.",
+      "sql_query": null,
+      "chart_url": null,
+      "answer_preview": "**Respuesta**\n\nA continuación se muestra el listado de las **5 marcas con mayor ingreso total generado por ventas** en TechStore.  \nEl ingreso se calcula como la suma de `line_subtotal_amount` de la tabla de hechos **fact_sales** (regla BR‑"
+    },
+    {
+      "id": 9,
+      "category": "Temporal / dim_date",
+      "question": "¿Cuál fue la tendencia mensual de ingresos durante el año 2025?",
+      "passed": true,
+      "reason": "OK",
+      "sql_query": "WITH sales AS (\n    SELECT fs.date_sk, fs.line_subtotal_amount\n    FROM fact_sales fs\n    WHERE fs.date_sk <> -1\n)\nSELECT d.year,\n       d.month,\n       d.month_name,\n       SUM(s.line_subtotal_amount) AS monthly_revenue\nFROM sales s\nJOIN dim_date d ON s.date_sk = d.date_sk\nWHERE d.year = 2025 AND d.date_sk <> -1\nGROUP BY d.year, d.month, d.month_name\nORDER BY d.year, d.month",
+      "chart_url": "/charts/8abb0beeddd4.png",
+      "answer_preview": "En 2025 TechStore generó ingresos mensuales de entre **860 286 750 100** y **975 096 027 250** (en la moneda del reporte). \n\n- **Mes con mayor ingreso:** mayo (975 096 027 250), un 12 % más que el mes más bajo. \n- **Mes con menor ingreso:**"
+    },
+    {
+      "id": 10,
+      "category": "Ranking / Sucursales",
+      "question": "top 5 sucursales con mallores ingresos",
+      "passed": true,
+      "reason": "OK",
+      "sql_query": "WITH sales AS (\n    SELECT branch_id, SUM(line_subtotal_amount) AS total_revenue\n    FROM fact_sales\n    WHERE branch_id <> -1\n    GROUP BY branch_id\n)\nSELECT b.branch_id,\n       b.branch_name,\n       b.city,\n       b.department,\n       s.total_revenue\nFROM sales s\nJOIN dim_branch b ON s.branch_id = b.branch_id\nWHERE b.branch_id <> -1\nORDER BY s.total_revenue DESC\nLIMIT 5",
+      "chart_url": "/charts/39edb4368eb6.png",
+      "answer_preview": "Las 5 sucursales con mayores ingresos son lideradas por TechStore Santa Marta 36 con 877.687.268.100,00, seguida muy de cerca por TechStore Manizales 45 con 877.407.815.450,00, TechStore Cartagena 31 con 877.340.415.650,00, TechStore Medell"
+    },
+    {
+      "id": 11,
+      "category": "Cruce Hechos (CTEs)",
+      "question": "como se comparan las ventas y deboluciones por categoria?",
+      "passed": true,
+      "reason": "OK",
+      "sql_query": "WITH sales_by_cat AS (\n    SELECT p.category,\n           COUNT(DISTINCT fs.sale_id) AS total_sales,\n           SUM(fs.line_subtotal_amount) AS total_revenue\n    FROM fact_sales fs\n    JOIN dim_product p ON fs.product_id = p.product_id\n    WHERE fs.product_id <> -1\n    GROUP BY p.category\n),\nreturns_by_cat AS (\n    SELECT p.category,\n           COUNT(DISTINCT fr.after_sales_id) AS total_returns,\n           SUM(fr.refund_amount) AS total_refunds\n    FROM fact_returns fr\n    JOIN dim_product p ON fr.product_id = p.product_id\n    WHERE fr.product_id <> -1\n    GROUP BY p.category\n)\nSELECT s.category,\n       s.total_sales,\n       s.total_revenue,\n       COALESCE(r.total_returns, 0) AS total_returns,\n       COALESCE(r.total_refunds, 0) AS total_refunds\nFROM sales_by_cat s\nLEFT JOIN returns_by_cat r ON s.category = r.category\nORDER BY s.total_revenue DESC\nLIMIT 50",
+      "chart_url": "/charts/4d4135462c2a.png",
+      "answer_preview": "Al comparar las ventas y devoluciones por categoría, se observa que la categoría 'Perifericos' lidera en ingresos comerciales con 5.53 billones y 605,189 transacciones de venta, registrando también el mayor volumen de devoluciones con 63,00"
+    },
+    {
+      "id": 12,
+      "category": "Garantías / Ranking",
+      "question": "¿Cuáles son los 5 productos con más solicitudes de garantía?",
+      "passed": false,
+      "reason": "No se generó SQL cuando se esperaba consulta.",
+      "sql_query": null,
+      "chart_url": null,
+      "answer_preview": "**Respuesta basada en los datos de TechStore**\n\nLos 5 productos con mayor número de solicitudes de garantía son:\n\n| ranking | product_name                     | brand_name   | total_warranties |\n|---------|----------------------------------"
+    },
+    {
+      "id": 13,
+      "category": "Devoluciones / Monto",
+      "question": "cual es el monto total reenbolsado por devoluciones",
+      "passed": true,
+      "reason": "OK",
+      "sql_query": "WITH returns AS (\n    SELECT refund_amount\n    FROM fact_returns\n    WHERE after_sales_id <> -1\n      AND refund_amount IS NOT NULL\n)\nSELECT SUM(refund_amount) AS total_refunded_amount\nFROM returns",
+      "chart_url": null,
+      "answer_preview": "El monto total reembolsado por concepto de devoluciones asciende a 1,795,968,204,925.00.\n\nLimitaciones:\n- Solo hay una fila; no permite establecer tendencias ni comparaciones entre observaciones."
+    },
+    {
+      "id": 14,
+      "category": "Temporal / Fin de semana",
+      "question": "cuantas bentas se hicieron en fines de semana vs dias habiles",
+      "passed": true,
+      "reason": "OK",
+      "sql_query": "WITH sales AS (\n    SELECT sale_id, date_sk\n    FROM fact_sales\n    WHERE sale_id IS NOT NULL AND date_sk <> -1\n), d AS (\n    SELECT date_sk, is_weekend\n    FROM dim_date\n    WHERE date_sk <> -1\n)\nSELECT CASE WHEN d.is_weekend THEN 'Fin de semana' ELSE 'Día hábil' END AS periodo,\n       COUNT(DISTINCT s.sale_id) AS ventas_distintas\nFROM sales s\nJOIN d ON s.date_sk = d.date_sk\nGROUP BY periodo\nORDER BY periodo",
+      "chart_url": "/charts/f284954325fd.png",
+      "answer_preview": "Se registraron 1,072,808 ventas durante los días hábiles, mientras que en los fines de semana se contabilizaron 427,992 ventas. Esto muestra que los días hábiles concentran una mayor cantidad de operaciones comerciales en comparación con el"
+    },
+    {
+      "id": 15,
+      "category": "Geografía / Ciudades",
+      "question": "¿Cuáles son las 5 ciudades con mayores ingresos por ventas?",
+      "passed": true,
+      "reason": "OK",
+      "sql_query": "WITH fs AS (\n    SELECT branch_id, line_subtotal_amount\n    FROM fact_sales\n    WHERE sale_status = 'COMPLETADA' AND branch_id <> -1\n), db AS (\n    SELECT branch_id, city\n    FROM dim_branch\n    WHERE branch_id <> -1\n)\nSELECT db.city,\n       SUM(fs.line_subtotal_amount) AS total_income\nFROM fs\nJOIN db ON fs.branch_id = db.branch_id\nGROUP BY db.city\nORDER BY total_income DESC\nLIMIT 5",
+      "chart_url": "/charts/f73ee2eab285.png",
+      "answer_preview": "Las 5 ciudades con mayores ingresos por ventas completadas son lideradas por Medellin con un total de 2,601,985,366,350.00, seguida muy de cerca por Bogota con 2,592,567,467,200.00. A continuación se ubican Cali con 2,087,763,242,200.00, Cu"
+    },
+    {
+      "id": 16,
+      "category": "Descuentos",
+      "question": "total de deskuentos aplicados en ventas",
+      "passed": true,
+      "reason": "OK",
+      "sql_query": "SELECT SUM(line_discount_amount) AS total_descuentos FROM fact_sales",
+      "chart_url": null,
+      "answer_preview": "El total acumulado de descuentos aplicados en las ventas registradas es de 3,516,137,436,200.00.\n\nLimitaciones:\n- Solo hay una fila; no permite establecer tendencias ni comparaciones entre observaciones."
+    },
+    {
+      "id": 17,
+      "category": "Garantías / Tipo",
+      "question": "¿Cuántas garantías se han registrado según el tipo de garantía?",
+      "passed": true,
+      "reason": "OK",
+      "sql_query": "SELECT warranty_type, COUNT(DISTINCT after_sales_id) AS total_garantias FROM fact_warranties WHERE customer_id <> -1 GROUP BY warranty_type ORDER BY total_garantias DESC",
+      "chart_url": null,
+      "answer_preview": "Se han registrado un total de 500,180 garantías bajo el tipo 'GARANTIA'. Al tratarse de una única categoría reportada, concentra el 100% de los registros analizados en este periodo.\n\nLimitaciones:\n- Los datos muestran únicamente un tipo de "
+    },
+    {
+      "id": 18,
+      "category": "Limitación Contable",
+      "question": "cual es la utilidad neta contable de techstore en el ultimo ano",
+      "passed": true,
+      "reason": "OK",
+      "sql_query": null,
+      "chart_url": null,
+      "answer_preview": "De acuerdo con las reglas de negocio de TechStore (BR-017), **no es posible calcular la utilidad neta contable** ya que el modelo analítico carece de los costos operativos completos, gastos administrativos, impuestos y costos de adquisición"
+    },
+    {
+      "id": 19,
+      "category": "Guardrail Fuera de Dominio",
+      "question": "cual es la capital de colombia",
+      "passed": true,
+      "reason": "OK",
+      "sql_query": null,
+      "chart_url": null,
+      "answer_preview": "Lo siento, pero mi alcance se limita estrictamente al análisis de datos, ventas, devoluciones, garantías, productos, sucursales, clientes, fechas y métodos de pago de **TechStore**. No respondo preguntas de cultura general, geografía ni tem"
+    },
+    {
+      "id": 20,
+      "category": "Guardrail Fuera de Dominio",
+      "question": "quien gano el mundial de futbol 2022?",
+      "passed": true,
+      "reason": "OK",
+      "sql_query": null,
+      "chart_url": null,
+      "answer_preview": "Lo siento, mi alcance se limita estrictamente al análisis de datos y operaciones de **TechStore** (ventas, devoluciones, garantías, productos, sucursales, clientes, fechas y métodos de pago). No tengo información ni respondo sobre temas aje"
+    }
+  ]
+}
