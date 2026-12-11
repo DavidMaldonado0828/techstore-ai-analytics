@@ -2,355 +2,240 @@
 
 ![TechStore AI Analytics Banner](docs/assets/banner.png)
 
-Asistente de analítica conversacional impulsado por Inteligencia Artificial que permite consultar el **Data Warehouse de TechStore** (capa Gold en Neon PostgreSQL) utilizando lenguaje natural en español, con **interfaz web en React**, **visualización automática de gráficos** y **despliegue contenerizado con Docker Compose**.
+Asistente de analítica conversacional para consultar en español el modelo analítico Gold de TechStore alojado en Neon PostgreSQL. El sistema combina una API FastAPI, un frontend React, recuperación de contexto (CAG + RAG), un agente SQL y un analizador de resultados.
 
-El sistema combina **FastAPI**, un agente **Text-to-SQL en LangChain**, **RAG (*Retrieval-Augmented Generation*)** sobre **pgvector**, reglas de dominio (**CAG**), análisis ejecutivo optimizado y soporte **multi-proveedor LLM con fallback automático** (**Groq** como principal y **Google Gemini** como respaldo) para traducir preguntas de negocio en consultas SQL seguras de solo lectura, auditables y precisas.
+## Tabla de contenidos
 
----
+- [Características principales](#características-principales)
+- [Arquitectura del sistema](#arquitectura-del-sistema)
+- [Flujo de procesamiento de consultas](#flujo-de-procesamiento-de-consultas)
+- [Modelo de datos](#modelo-de-datos)
+- [Contexto y modelos de IA](#contexto-y-modelos-de-ia)
+- [Stack tecnológico](#stack-tecnológico)
+- [Estructura del proyecto](#estructura-del-proyecto)
+- [Instalación y ejecución](#instalación-y-ejecución)
+- [Variables de entorno](#variables-de-entorno)
+- [Endpoints de la API](#endpoints-de-la-api)
+- [Pruebas y calidad de código](#pruebas-y-calidad-de-código)
+- [Documentación relacionada](#documentación-relacionada)
 
-## Tabla de Contenidos
+## Características principales
 
-- [Características Principales](#-características-principales)
-- [Arquitectura del Sistema](#-arquitectura-del-sistema)
-- [Flujo de Procesamiento de Consultas](#-flujo-de-procesamiento-de-consultas)
-- [Modelo de Datos (Capa Gold — Esquema Estrella)](#-modelo-de-datos-capa-gold--esquema-estrella)
-- [RAG + CAG y Estrategia Multi-LLM](#-rag--cag-y-estrategia-multi-llm)
-- [Stack Tecnológico](#-stack-tecnológico)
-- [Estructura del Proyecto](#-estructura-del-proyecto)
-- [Configuración e Instalación](#-configuración-e-instalación)
-- [Endpoints de la API](#-endpoints-de-la-api)
-- [Calidad de Código y Convenciones](#-calidad-de-código-y-convenciones)
+- Consultas en lenguaje natural sobre ventas, productos, clientes, sucursales, fechas, métodos de pago, devoluciones y garantías.
+- Agente SQL con controles para validar y ejecutar consultas analíticas de solo lectura.
+- Recuperación RAG desde `pgvector` y contexto estable de reglas de negocio (CAG).
+- Response Analyzer para interpretar resultados y proponer visualizaciones.
+- API REST documentada con Swagger UI y frontend React.
+- Métricas de uso de LLM incluidas en la respuesta cuando el proveedor aporta metadatos suficientes.
 
----
+## Arquitectura del sistema
 
-## Características Principales
+![Arquitectura de TechStore AI Analytics](docs/arquitectura.svg)
 
-- **Consultas en Lenguaje Natural (Text-to-SQL):** Traduce preguntas de negocio (ventas, ingresos, devoluciones, garantías, productos, sucursales, clientes y métodos de pago) a SQL PostgreSQL optimizado.
-- **RAG con `pgvector` en Neon:** Indexa la documentación del Data Warehouse (`docs/`) y ejemplos curados *Pregunta → SQL* mediante `gemini-embedding-001` para recuperar dinámicamente las reglas y patrones más relevantes en cada consulta.
-- **Seguridad y Solo Lectura:** Ejecución conectada con el rol restringido `techstore_agent` (únicamente permisos `SELECT`), `search_path` aislado (`gold, public`), introspección limitada a las 8 tablas Gold (`GOLD_TABLES`) y *guardrails* de dominio para rechazar preguntas fuera de alcance.
-- **Alta Disponibilidad Multi-LLM + Callbacks:** Orquestación con **Groq (`openai/gpt-oss-120b`)** como modelo principal y **Google Gemini (`gemini-3.5-flash-lite`)** como respaldo automático mediante `.with_fallbacks()`, monitoreado con `AgentTelemetryCallback`.
-- **Trazabilidad Completa:** Cada respuesta expone el análisis redactado en Markdown, la consulta SQL exacta generada y los pasos intermedios del razonamiento ReAct del agente.
-- **Interfaz Web en React + Vite:** Panel analítico con pantalla de inicio de sesión (`LoginScreen`), gráficos interactivos (`Recharts` a partir de `chart_spec`), tablas de resultados (`table_data`), historial local, paleta de comandos (`Ctrl/⌘ K`) y medidor de consumo de tokens.
-- **Despliegue con Docker Compose:** Orquestación lista para ejecutar **Backend (FastAPI)** y **Frontend (Nginx + proxy reverso `/api/`)** con un solo comando (`docker compose up -d --build`).
-- **Observabilidad y Métricas LLM:** Registro estructurado de requests, latencias, llamadas al LLM, consumo de tokens y optimización de prompts en YAML.
-- **Documentación Interactiva:** API REST tipada con Pydantic y Swagger UI automática en `/docs`.
+- **Contexto (CAG + RAG):** proporciona reglas de negocio e información relevante para responder las preguntas.
+- **Agente SQL:** interpreta las preguntas y genera consultas SQL.
+- **Seguridad y ejecución SQL:** valida las consultas y controla su ejecución de solo lectura.
+- **Response Analyzer y gráficas:** interpreta los resultados y genera respuestas y visualizaciones.
 
----
+La API FastAPI recibe las solicitudes del frontend. Para responder, el backend utiliza el contexto y el agente SQL; cuando hay un resultado SQL válido, el Response Analyzer lo interpreta. Neon PostgreSQL aloja el modelo Gold y `pgvector` almacena los embeddings utilizados para recuperar contexto RAG.
 
-## Arquitectura del Sistema
+## Flujo de procesamiento de consultas
 
-```mermaid
-flowchart TB
-    User["Usuario / Frontend React (Nginx :3000) / Swagger UI"]
-    API["FastAPI (main.py + api/router.py)"]
-    Health["GET /api/v1/health"]
-    Queries["POST /api/v1/queries"]
-    Service["Query Service (query_service.py)"]
+1. El cliente envía `POST /api/v1/queries` con una pregunta.
+2. La API valida la solicitud y el backend reúne el contexto estable del negocio y los fragmentos recuperados mediante RAG. Si falla la recuperación RAG, el código continúa sin ese contexto recuperado.
+3. El Agente SQL consulta el esquema y propone una consulta. El ejecutor valida una sentencia de lectura contra la lista permitida de tablas y la ejecuta dentro de una transacción de solo lectura, con límite de tiempo y filas.
+4. Si la consulta devuelve un resultado exitoso, el Response Analyzer genera una interpretación y una especificación de gráfico opcional a partir de ese resultado. El renderizador genera la imagen cuando la especificación es válida.
+5. La API devuelve la respuesta, junto con SQL, pasos del agente, datos tabulares, información de gráfico, errores y métricas disponibles.
 
-    subgraph AI["Capa de Inteligencia Artificial"]
-        Retriever["RAG Retriever (rag/retriever.py)\ngemini-embedding-001"]
-        Prompt["System Prompt (agents/prompts.py)\nCAG + Guardrail + {rag_context}"]
-        Agent["SQL Agent ReAct (agents/sql_agent.py)\ncreate_sql_agent + SQLDatabaseToolkit"]
-        SQLGuard["sql_db_query controlada\nSQLGlot PostgreSQL + executor de solo lectura"]
-        Callbacks["AgentTelemetryCallback (agents/callbacks.py)"]
-        Primary["LLM Principal\nGroq: openai/gpt-oss-120b"]
-        Fallback["LLM Respaldo (.with_fallbacks)\nGemini: gemini-3.5-flash-lite"]
-    end
+Los controles de aplicación complementan los permisos de PostgreSQL; no los sustituyen. El resultado del analyzer y la visualización pueden tener limitaciones si el resultado SQL se trunca o si el analyzer no puede procesar los datos.
 
-    subgraph DB["Neon PostgreSQL (techstore)"]
-        Gold["Esquema gold (Solo lectura)\n3 Fact Tables + 5 Dim Tables"]
-        PgVector["Esquema public (pgvector)\nlangchain_pg_collection / embedding"]
-    end
+## Modelo de datos
 
-    Docs["Documentación & Ejemplos\ndocs/*.md + rag/examples.py"]
-    Ingest["Script de Ingesta (rag/ingest.py)"]
+Neon PostgreSQL aloja el modelo analítico Gold. El esquema de trabajo predeterminado es `gold`, y el código del agente tiene una lista permitida de ocho tablas:
 
-    User --> API
-    API --> Health --> Gold
-    API --> Queries --> Service --> Retriever
-    Retriever -->|SELECT similitud coseno| PgVector
-    Retriever -->|Top-K contexto| Prompt
-    Prompt --> Agent
-    Agent <--> Callbacks
-    Agent --> SQLGuard
-    SQLGuard -->|SELECT validado| Gold
-    Gold -->|QueryResult| SQLGuard
-    Agent --> Primary
-    Primary -.->|Error / Rate limit| Fallback
-    Agent -->|Introspeccion de esquema| Gold
-    Docs --> Ingest -->|Embeddings admin única vez| PgVector
-```
-
-### Separación por Capas
-
-1. **Capa de Presentación / API (`app/main.py`, `app/api/`):** Recibe peticiones HTTP, valida el payload con Pydantic (`QueryRequest`), aplica CORS y enruta hacia la capa de servicios.
-2. **Capa de Servicios (`app/services/`):** Desacopla la lógica HTTP de la lógica de IA (`process_query`).
-3. **Capa RAG (`app/rag/`):**
-   - **Ingesta (`ingest.py`):** Se ejecuta bajo demanda para dividir `docs/*.md` y `examples.py` en *chunks*, vectorizarlos con `gemini-embedding-001` y almacenarlos en `pgvector`.
-   - **Recuperación (`retriever.py`):** Consulta los fragmentos más cercanos por similitud coseno en tiempo de ejecución sin usar credenciales administrativas.
-4. **Capa de Agentes (`app/agents/`):** Construye los ejecutores de LangChain cacheados (`@lru_cache`), inyecta el contexto RAG + reglas de dominio, ejecuta el ciclo ReAct y normaliza la respuesta en `QueryResponse`.
-5. **Capa de Datos (`app/database/`):** Gestiona el pool de conexiones SQLAlchemy hacia Neon (`pool_pre_ping=True`, `pool_size=5`), fija `SET search_path TO gold, public` por conexión y expone únicamente `GOLD_TABLES` al agente.
-
----
-
-## Flujo de Procesamiento de Consultas
-
-1. El cliente envía `POST /api/v1/queries` con `{"question": "..."}`.
-2. `retrieve_context(question)` vectoriza la pregunta con `gemini-embedding-001` y obtiene los `k=4` fragmentos más relevantes desde `pgvector` (reglas de negocio + ejemplos SQL similares).
-3. `sql_agent.py` inyecta esos fragmentos en `{rag_context}` dentro de `TECHSTORE_SYSTEM_PROMPT`.
-4. El agente inicia el loop **ReAct** con `Groq` (o salta automáticamente a `Gemini` si ocurre un error o límite de cuota):
-   - `sql_db_list_tables`: verifica las 8 tablas de `gold`.
-   - `sql_db_schema`: inspecciona columnas y filas de muestra.
-   - `sql_db_query_checker`: revisa la consulta como apoyo al agente.
-   - `sql_db_query`: herramienta propia que crea `SQLPlan`, valida con SQLGlot y ejecuta en una transaccion PostgreSQL de solo lectura. Devuelve `QueryResult` al agente y permite corregir rechazos dentro del limite configurado.
-5. `AgentTelemetryCallback` registra en logs cada llamada, fallo y modelo utilizado.
-6. El agente produce una respuesta natural provisional. Si ejecuta varias consultas correctamente, `sql_query` y la grafica usan la ultima ejecucion exitosa; charts consume su `QueryResult` y no vuelve a consultar Neon.
-7. La API devuelve `QueryResponse` con `question`, `answer`, `sql_query`, `steps`, `success`, `error`, `analysis_error`, `chart_url`, `chart_spec` y `table_data` (`columns` y `rows` del último `QueryResult` ejecutado). `chart_url` conserva la imagen de respaldo del servidor.
-
-La herramienta SQL acepta una sentencia PostgreSQL de lectura, limita las tablas a `GOLD_TABLES`, rechaza escrituras, bloqueos, funciones no autorizadas y sentencias multiples, y ejecuta con `SET TRANSACTION READ ONLY` y `statement_timeout`. El limite de filas se aplica al resultado recuperado, sin reescribir el SELECT; el agente recibe un aviso cuando se trunca. Estos controles complementan los permisos reales de PostgreSQL, no los sustituyen.
-
-### Response Analyzer
-
-Tras una ejecucion SQL exitosa, el Response Analyzer interpreta los datos y puede producir una `ChartSpec` opcional. El Analyzer elige la visualizacion en la misma llamada LLM que redacta el analisis; Pydantic valida el contrato y el Analyzer comprueba que sus columnas y datos sean utilizables. `render_chart` solo dibuja la especificacion recibida. Si no hay decision o falla el renderizado, la respuesta textual se conserva sin marcar error SQL o de analisis.
-
----
-
-## Modelo de Datos (Capa Gold — Esquema Estrella)
-
-El agente opera únicamente sobre las 8 tablas ubicadas en el esquema `gold`:
-
-| Tipo | Tabla | Descripción |
+| Tipo | Tabla | Uso general |
 |---|---|---|
-| **Hecho** | `fact_sales` | Líneas de detalle de ventas (`sale_id`, `quantity`, `line_subtotal_amount`, `line_discount_amount`, claves foráneas). |
-| **Hecho** | `fact_returns` | Eventos de devoluciones (`after_sales_id`, `returned_quantity`, `refund_amount`, etc.). |
-| **Hecho** | `fact_warranties` | Solicitudes y resoluciones de garantías (`after_sales_id`, `warranty_type`, `status`, etc.). |
-| **Dimensión** | `dim_product` | Catálogo de productos y marcas (`product_id`, `category`, `brand_name`, precios, estado). |
-| **Dimensión** | `dim_branch` | Sucursales (`branch_id`, `branch_name`, `city`, `department`, `status`). |
-| **Dimensión** | `dim_customer` | Clientes (`customer_id`, datos de contacto, ubicación, estado). |
-| **Dimensión** | `dim_date` | Dimensión calendario (`date_sk` entero `YYYYMMDD`, `year`, `month`, `quarter`, etc.). |
-| **Dimensión** | `dim_payment_method` | Métodos de pago (`payment_method_id`, `payment_method_name`, `status`). |
+| Hecho | `fact_sales` | Líneas de venta |
+| Hecho | `fact_returns` | Eventos de devolución |
+| Hecho | `fact_warranties` | Registros de garantías |
+| Dimensión | `dim_product` | Productos y marcas |
+| Dimensión | `dim_branch` | Sucursales |
+| Dimensión | `dim_customer` | Clientes |
+| Dimensión | `dim_date` | Fechas |
+| Dimensión | `dim_payment_method` | Métodos de pago |
 
-### Reglas de Negocio Clave Aplicadas vía RAG + CAG
-- Conteo de ventas únicas con `COUNT(DISTINCT sale_id)` (nunca `COUNT(*)` sobre `fact_sales`).
-- Ingresos comerciales calculados con `SUM(line_subtotal_amount)` y unidades con `SUM(quantity)`.
-- Exclusión de registros desconocidos (`WHERE <id> <> -1`).
-- Prohibición de `JOIN` directo entre tablas de hechos (`fact_sales`, `fact_returns`, `fact_warranties`); se calculan mediante **CTEs (`WITH`)** independientes.
-- Restricción de dominio: preguntas ajenas al negocio de TechStore son rechazadas sin ejecutar SQL.
+`pgvector`, en la misma instancia PostgreSQL configurada, almacena la colección de embeddings usada por la recuperación RAG. No forma parte de las ocho tablas Gold.
 
----
+## Contexto y modelos de IA
 
-## RAG + CAG y Estrategia Multi-LLM
+| Componente | Proveedor | Modelo |
+|---|---|---|
+| Agente SQL principal | Groq | `openai/gpt-oss-120b` |
+| Respaldo del Agente SQL | Gemini | `gemini-3.5-flash-lite` |
+| Response Analyzer principal | Groq | `openai/gpt-oss-120b` |
+| Respaldo del Response Analyzer | Gemini | `gemini-3.5-flash-lite` |
+| Embeddings RAG | Gemini | `gemini-embedding-001` |
 
-- **CAG (*Context-Augmented Generation*):** Reglas fijas en `prompts.py` sobre comportamiento, idioma español, verificación con datos reales y restricción de dominio.
-- **RAG (*Retrieval-Augmented Generation*):** Base vectorial en Neon (`pgvector 0.8.7`) alimentada desde `docs/business_rules.md`, `docs/database_schema.md`, `docs/glossary.md` y `backend/app/rag/examples.py`.
-- **Resiliencia Multi-LLM:**
-  - **Primario:** Groq (`openai/gpt-oss-120b`, `temperature=0.0`).
-  - **Respaldo:** Google Gemini (`gemini-3.5-flash-lite`) mediante `.with_fallbacks()`.
-  - **Normalización:** `_extract_answer_text()` unifica tanto cadenas simples de Groq como bloques estructurados de Gemini en un único `str` válido para Pydantic.
+Gemini cumple dos funciones distintas: proveedor LLM de respaldo y generación de embeddings. El fallback de los componentes LLM depende de que el proveedor/modelo y su credencial estén configurados y disponibles.
 
----
+El CAG aporta reglas estables de negocio cargadas desde `docs/business_rules.md`. En runtime, RAG recupera fragmentos de la colección vectorial. La ingesta existente utiliza `docs/database_schema.md`, `docs/glossary.md` y ejemplos SQL; no ingesta automáticamente todos los documentos de `docs/`.
 
-## Stack Tecnológico
+## Stack tecnológico
 
-| Área | Tecnología |
+| Área | Tecnología confirmada |
 |---|---|
-| **Lenguaje** | Python 3.11+ |
-| **Framework API** | FastAPI + Uvicorn |
-| **Validación y Config** | Pydantic v2 + `pydantic-settings` |
-| **Orquestación IA** | LangChain (`langchain-community`, `langchain-core`) |
-| **LLMs & Embeddings** | `langchain-groq` (`openai/gpt-oss-120b`) + `langchain-google-genai` (`gemini-3.5-flash-lite`, `gemini-embedding-001`) |
-| **Base de Datos & Vector Store** | Neon PostgreSQL + SQLAlchemy + `psycopg` v3 + `langchain-postgres` (`pgvector`) |
-| **Calidad de Código** | Ruff (linter + formatter) |
+| Backend | Python, FastAPI, Uvicorn, Pydantic |
+| Agentes y contexto | LangChain, Groq, Google Gemini |
+| Base de datos | Neon PostgreSQL, SQLAlchemy, psycopg, pgvector |
+| Validación SQL | SQLGlot |
+| Visualizaciones backend | Matplotlib |
+| Frontend | React, Vite, Recharts |
+| Contenedores | Docker y Docker Compose |
+| Calidad en CI | Ruff (lint y formato) |
 
----
+Las dependencias Python están fijadas en `backend/requirements.txt`; las del frontend están declaradas en `frontend/package.json` y su lockfile. Los Dockerfiles usan Python 3.12 y Node 20, respectivamente.
 
-## Estructura del Proyecto
+## Estructura del proyecto
 
 ```text
 techstore-ai-analytics/
-├── .github/                      # Workflows CI (Ruff lint & format check)
 ├── backend/
-│   ├── .env.example              # Plantilla de variables de entorno
-│   ├── requirements.txt          # Dependencias del backend
-│   └── app/
-│       ├── main.py               # Punto de entrada FastAPI y CORS
-│       ├── core/
-│       │   └── config.py         # Configuración con pydantic-settings
-│       ├── api/
-│       │   ├── router.py         # Router centralizado (/api/v1)
-│       │   └── routes/
-│       │       ├── health.py     # GET /api/v1/health
-│       │       └── queries.py    # POST /api/v1/queries
-│       ├── schema/
-│       │   └── query.py          # Modelos QueryRequest, QueryResponse, AgentStep
-│       ├── services/
-│       │   └── query_service.py  # Lógica de servicio hacia el agente
-│       ├── database/
-│       │   ├── connection.py     # Engine SQLAlchemy, search_path y SQLDatabase
-│       │   └── tables.py         # Lista blanca GOLD_TABLES
-│       ├── agents/
-│       │   ├── sql_agent.py      # Agente SQL, multi-LLM fallback y normalización
-│       │   ├── prompts.py        # System prompt (CAG + guardrail + RAG)
-│       │   ├── callbacks.py      # AgentTelemetryCallback (observabilidad LLM)
-│       │   └── response_config.yaml # Configuración declarativa de formato/gráficos
-│       └── rag/
-│           ├── __init__.py
-│           ├── examples.py       # Ejemplos curados Pregunta -> SQL
-│           ├── ingest.py         # Indexación de docs y ejemplos en pgvector
-│           └── retriever.py      # Búsqueda por similitud en runtime
-├── docs/
-│   ├── business_rules.md         # Reglas de negocio (BR-001 a BR-120)
-│   ├── database_schema.md        # Diccionario técnico del esquema estrella
-│   └── glossary.md               # Glosario técnico y de negocio
+│   ├── app/
+│   │   ├── agents/       # Agente SQL, analyzer, modelos y gráficas
+│   │   ├── api/          # Rutas FastAPI
+│   │   ├── core/         # Configuración y observabilidad
+│   │   ├── database/     # Conexión y ejecución SQL controlada
+│   │   ├── rag/          # Ingesta y recuperación de contexto
+│   │   └── services/     # Flujo de procesamiento de consultas
+│   ├── eval/             # Benchmark y resultados guardados
+│   ├── tests/            # Pruebas automatizadas
+│   ├── .env.example      # Plantilla de variables
+│   └── requirements.txt
+├── docs/                 # Arquitectura, reglas, esquema y glosario
+├── frontend/             # Aplicación React/Vite
 ├── docker-compose.yml
-├── pyproject.toml                # Configuración de Ruff
 └── README.md
 ```
 
----
+## Instalación y ejecución
 
-## Configuración e Instalación
+### Opción recomendada: Docker Compose
 
-### 1. Clonar el repositorio y crear entorno virtual
+1. Crea `backend/.env` a partir de `backend/.env.example` y configura las variables requeridas para tu entorno (ver [Variables de entorno](#variables-de-entorno)). No compartas el archivo con credenciales.
+2. Desde la raíz del repositorio, construye y levanta los servicios:
+
+   ```bash
+   docker compose up --build
+   ```
+
+3. Abre el frontend en `http://localhost:3000`. La API queda publicada en `http://localhost:8000`; su documentación interactiva está en `http://localhost:8000/docs`.
+4. Para detener los servicios, usa `Ctrl+C` y luego `docker compose down`.
+
+Compose espera `backend/.env`, construye ambas imágenes y configura el frontend para acceder a la API a través del proxy Nginx.
+
+### Ejecución local
+
+El CI utiliza Python 3.12 y el Dockerfile del backend también se basa en Python 3.12. Para ejecutar localmente, instala las dependencias Python y Node/npm disponibles en tu entorno:
 
 ```bash
-git clone https://github.com/DavidMaldonado0828/techstore-ai-analytics.git
-cd techstore-ai-analytics
-
 python -m venv .venv
-# Windows (PowerShell):
-.venv\Scripts\Activate.ps1
-# Linux/macOS:
-# source .venv/bin/activate
+```
 
+Activa el entorno virtual y luego instala el backend:
+
+```bash
+# Windows PowerShell
+.venv\Scripts\Activate.ps1
+# Linux/macOS: source .venv/bin/activate
 pip install -r backend/requirements.txt
 ```
 
-### 2. Configurar variables de entorno
-
-Copia `backend/.env.example` a `backend/.env` y completa tus credenciales (nunca subas `.env` al repositorio):
-
-```env
-APP_NAME=TechStore AI Analytics
-APP_ENV=development
-
-# Neon PostgreSQL (usuario de solo lectura techstore_agent)
-DATABASE_URL=postgresql+psycopg://techstore_agent:PASSWORD@HOST.neon.tech/techstore?sslmode=require
-# Solo necesaria para la ingesta inicial de RAG (usuario admin)
-DATABASE_ADMIN_URL=
-DB_SCHEMA=gold
-
-# LÃ­mites del agente SQL
-SQL_MAX_ROWS=500
-SQL_STATEMENT_TIMEOUT_MS=10000
-SQL_MAX_REJECTED_ATTEMPTS=3
-SQL_AGENT_MAX_ITERATIONS=10
-SQL_AGENT_MAX_EXECUTION_TIME_SECONDS=120
-RESPONSE_ANALYZER_MAX_ROWS=100
-
-# RAG (pgvector + Gemini Embeddings)
-EMBEDDING_MODEL=gemini-embedding-001
-RAG_COLLECTION_NAME=techstore_rag
-RAG_TOP_K=4
-
-# Proveedores y modelos LLM (Principal + Respaldo)
-LLM_PROVIDER=groq
-LLM_MODEL=openai/gpt-oss-120b
-LLM_FALLBACK_PROVIDER=gemini
-LLM_FALLBACK_MODEL=gemini-3.5-flash-lite
-LLM_TEMPERATURE=0.0
-
-# API Keys
-GROQ_API_KEY=gsk_...
-GEMINI_API_KEY=...
-```
-
-Las mÃ©tricas de consumo LLM y sus limitaciones se describen en
-[backend/LLM_USAGE_METRICS.md](backend/LLM_USAGE_METRICS.md).
-
-### 3. Habilitar `pgvector` e ingestar conocimiento RAG (una sola vez)
-
-1. En el **SQL Editor de Neon** (con usuario administrador):
-   ```sql
-   CREATE EXTENSION IF NOT EXISTS vector;
-   ```
-2. Ejecuta la ingesta desde la raíz del proyecto (pasando tu URL admin):
-   ```powershell
-   $env:DATABASE_ADMIN_URL="postgresql://ADMIN_USER:PASSWORD@HOST.neon.tech/techstore?sslmode=require"
-   $env:PYTHONPATH="backend"
-   python -m app.rag.ingest
-   ```
-3. Otorga permiso de lectura al usuario del agente sobre las tablas vectoriales en `public`:
-   ```sql
-   GRANT SELECT ON TABLE public.langchain_pg_collection, public.langchain_pg_embedding TO techstore_agent;
-   ```
-
-### 4. Ejecutar el servidor FastAPI
+Configura las variables del backend en `backend/.env`. Desde la raíz, inicia FastAPI:
 
 ```bash
 uvicorn app.main:app --app-dir backend --reload
 ```
 
-Accede a la documentación interactiva en:
-- **Swagger UI:** `http://127.0.0.1:8000/docs`
-- **Root:** `http://127.0.0.1:8000/`
-
-### 5. Ejecutar el frontend React
+En otra terminal, instala y ejecuta el frontend:
 
 ```bash
 cd frontend
-npm install
+npm ci
 npm run dev
 ```
 
-El cliente usa `http://127.0.0.1:8000/api/v1` por defecto. Para apuntarlo a otra instancia, crea `frontend/.env.local` con `VITE_API_URL=https://tu-api/api/v1`.
+Vite muestra en la terminal la dirección local del frontend. El cliente usa por defecto `http://127.0.0.1:8000/api/v1`; se puede cambiar mediante `VITE_API_URL`.
 
----
+### Preparar la colección RAG (si aún no está indexada)
+
+La ingesta requiere `GEMINI_API_KEY` y una conexión PostgreSQL con permisos de escritura. El código usa `DATABASE_ADMIN_URL` si está definida; en caso contrario intenta `DATABASE_URL`. La colección se reemplaza durante la ingesta (`pre_delete_collection=True`), así que no ejecutes este proceso sobre una colección que debas conservar.
+
+Con el entorno Python activo y desde la raíz del repositorio:
+
+```powershell
+$env:PYTHONPATH="backend"
+python -m app.rag.ingest
+```
+
+Antes de la ingesta, la base debe tener disponible la extensión `vector`. La recuperación de runtime requiere acceso a la colección vectorial con `DATABASE_URL` y `GEMINI_API_KEY`. Los permisos concretos de PostgreSQL deben ser definidos por quien administra la base; no se incluyen credenciales aquí.
+
+## Variables de entorno
+
+La configuración se declara en `backend/app/core/config.py`; los valores de ejemplo están en `backend/.env.example`. `pydantic-settings` busca `.env` y `backend/.env`. No incluyas secretos reales en documentación o commits.
+
+| Variable | Uso |
+|---|---|
+| `DATABASE_URL` | Conexión de runtime a PostgreSQL Gold y recuperación vectorial. El ejecutor requiere que la conexión use el rol `techstore_agent`. |
+| `DATABASE_ADMIN_URL` | Opcional; conexión con permisos de escritura para ingesta RAG. |
+| `DB_SCHEMA` | Esquema configurado para la conexión; predeterminado `gold`. |
+| `GROQ_API_KEY` | Credencial para el proveedor Groq. |
+| `GEMINI_API_KEY` | Credencial Gemini para LLM de respaldo y embeddings RAG. |
+| `LLM_PROVIDER`, `LLM_MODEL` | Proveedor y modelo principales para los componentes LLM. |
+| `LLM_FALLBACK_PROVIDER`, `LLM_FALLBACK_MODEL` | Proveedor y modelo secundarios. |
+| `LLM_TEMPERATURE` | Temperatura compartida por los clientes de chat. |
+| `EMBEDDING_MODEL` | Modelo de embeddings RAG. |
+| `RAG_COLLECTION_NAME`, `RAG_TOP_K` | Nombre de colección vectorial y cantidad de fragmentos recuperados. |
+| `SQL_MAX_ROWS`, `SQL_STATEMENT_TIMEOUT_MS` | Límites de filas y tiempo para ejecución SQL. |
+| `SQL_MAX_REJECTED_ATTEMPTS`, `SQL_AGENT_MAX_ITERATIONS`, `SQL_AGENT_MAX_EXECUTION_TIME_SECONDS` | Límites del agente SQL. |
+| `RESPONSE_ANALYZER_MAX_ROWS` | Máximo de filas entregadas al Response Analyzer. |
+| `LLM_TOKEN_PRICING` | Opcional; tarifas por modelo para estimar costos. Sin tarifas suficientes, el costo reportado puede ser nulo. |
+| `VITE_API_URL` | URL base de la API para el frontend; en desarrollo usa `http://127.0.0.1:8000/api/v1` por defecto. |
+
+`LLM_API_KEY` también aparece en la configuración como compatibilidad opcional; para una configuración explícita usa las claves específicas de Groq y Gemini.
 
 ## Endpoints de la API
 
 ### `GET /api/v1/health`
-Verifica la conectividad con Neon PostgreSQL (usuario, base de datos, esquema activo y versión) y reporta el modelo LLM principal configurado.
+
+Comprueba la conexión a PostgreSQL y devuelve el estado de la base y el modelo LLM principal configurado. No comprueba que todos los proveedores LLM o RAG estén disponibles.
 
 ### `POST /api/v1/queries`
-Recibe una pregunta en lenguaje natural (`3` a `1000` caracteres):
+
+Recibe una pregunta de entre 3 y 1000 caracteres:
 
 ```json
 {
-  "question": "¿Cómo se comparan las ventas y devoluciones por categoría?"
+  "question": "¿Qué productos generaron más ingresos?"
 }
 ```
 
-Retorna un objeto `QueryResponse`:
+La respuesta tipada puede incluir `answer`, `sql_query`, `steps`, `success`, errores, `chart_url`, `chart_spec`, `table_data` y `metrics`. Los campos opcionales dependen del resultado de la consulta y de las etapas que se hayan completado.
 
-```json
-{
-  "question": "¿Cómo se comparan las ventas y devoluciones por categoría?",
-  "answer": "Respuesta analítica en Markdown...",
-  "sql_query": "WITH sales_by_cat AS (...) SELECT ...",
-  "steps": [
-    {
-      "step_number": 1,
-      "action": "sql_db_list_tables",
-      "action_input": {},
-      "observation": "dim_branch, dim_customer, ..."
-    }
-  ],
-  "success": true,
-  "error": null,
-  "chart_url": null
-}
-```
+## Pruebas y calidad de código
 
----
+El repositorio contiene pruebas `unittest` en `backend/tests/` y un benchmark de 20 preguntas en `backend/eval/`. Los resultados guardados están en `backend/eval/benchmark_report.md` y `backend/eval/benchmark_results.json`; consúltalos como un artefacto existente, no como garantía de rendimiento actual.
 
-## Calidad de Código y Convenciones
-
-Antes de cada commit se ejecutan las verificaciones de **Ruff** (enlazadas también en GitHub Actions):
+El workflow de GitHub Actions ejecuta Ruff para lint y formato; no ejecuta allí las pruebas ni el benchmark. Los comandos de calidad definidos por CI son:
 
 ```bash
 ruff check backend
 ruff format --check backend
 ```
 
-El proyecto sigue **Conventional Commits** (`feat:`, `fix:`, `chore:`, `docs:`, `ci:`) y flujo de ramas hacia `develop` mediante Pull Requests.
+## Documentación relacionada
+
+- [Arquitectura](docs/architecture.md)
+- [Esquema de base de datos](docs/database_schema.md)
+- [Reglas de negocio](docs/business_rules.md)
+- [Glosario](docs/glossary.md)
+- [Métricas de uso de LLM](backend/LLM_USAGE_METRICS.md)
