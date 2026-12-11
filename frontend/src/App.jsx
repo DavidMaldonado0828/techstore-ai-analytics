@@ -7,6 +7,7 @@ import Pipeline from './components/Pipeline.jsx'
 import AnswerCard from './components/AnswerCard.jsx'
 import CommandPalette from './components/CommandPalette.jsx'
 import SessionPanel from './components/SessionPanel.jsx'
+import LoginScreen from './components/LoginScreen.jsx'
 
 const API_URL = (import.meta.env.VITE_API_URL || 'http://127.0.0.1:8000/api/v1').replace(/\/$/, '')
 const readSettings = () => {
@@ -50,6 +51,9 @@ function NotificationPopover({ events, onClose }) {
 }
 
 export default function App() {
+  const [sessionUser,setSessionUser] = useState(() => {
+    try { return JSON.parse(sessionStorage.getItem('techstore-session-user') || 'null') } catch { return null }
+  })
   const [health,setHealth] = useState(null)
   const [question,setQuestion] = useState('')
   const [loading,setLoading] = useState(false)
@@ -70,6 +74,10 @@ export default function App() {
   const inputRef = useRef(null)
   const lastHealthStatus = useRef(null)
   const viewState = loading ? 'loading' : result ? 'result' : 'empty'
+  const handleLogin = useCallback((user) => {
+    try { sessionStorage.setItem('techstore-session-user', JSON.stringify(user)) } catch { /* Session storage is optional. */ }
+    setSessionUser(user)
+  },[])
   const pushEvent = useCallback((kind,title,detail) => {
     setEvents(current => [{id:crypto.randomUUID?.() || `${Date.now()}-${Math.random()}`,kind,title,detail,createdAt:new Date().toISOString()},...current].slice(0,30))
     setUnread(count => count + 1)
@@ -172,7 +180,26 @@ export default function App() {
   const querySuggestions = useMemo(() => suggestions.map((item,index) => ({question:item,caption:['BARRAS · TOP PRODUCTOS','LÍNEA · TENDENCIA MENSUAL','TORTA · PARTICIPACIÓN','DISPERSIÓN · RELACIÓN','HISTOGRAMA · DISTRIBUCIÓN'][index],icon:[<BarChart3/>,<Activity/>,<ShoppingBag/>,<ArrowRight/>,<Clock3/>][index]})),[])
 
   return <MotionConfig reducedMotion={settings.reduceMotion ? 'always' : 'user'}>
-    <div className={`app-shell tech-shell ${settings.compact ? 'compact-view' : ''} ${settings.reduceMotion ? 'reduce-motion' : ''}`}>
+    <AnimatePresence mode="wait">
+      {!sessionUser ? (
+        <motion.div
+          key="login"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0, scale: 0.97 }}
+          transition={{ duration: 0.4, ease: [0.22, 1, 0.36, 1] }}
+        >
+          <LoginScreen onLogin={handleLogin} />
+        </motion.div>
+      ) : (
+        <motion.div
+          key="app"
+          initial={{ opacity: 0, y: 14 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }}
+          className={`app-shell tech-shell ${settings.compact ? 'compact-view' : ''} ${settings.reduceMotion ? 'reduce-motion' : ''}`}
+        >
       <aside className={`sidebar tech-sidebar ${mobileNav ? 'mobile-open' : ''}`}><div className="brand"><div className="brand-mark"><ShoppingBag size={17}/><span>✳</span></div><div><b>TechStore</b><small>AI / ANALYTICS</small></div><button className="mobile-close" onClick={() => setMobileNav(false)} aria-label="Cerrar menú"><X size={17}/></button></div>
         <div className="nav-caption">WORKSPACE</div><nav><button className="nav-item active" onClick={startNewQuery}><LayoutDashboard size={16}/> Panel analítico <span className="nav-active-mark"/></button><button className="nav-item" onClick={() => setPalette(true)}><MessageSquareText size={16}/> Nueva consulta <kbd>⌘ K</kbd></button><button className="nav-item" onClick={() => openPanel('history')}><Clock3 size={16}/> Historial <span className="nav-count">{history.length}</span></button><button className="nav-item" onClick={() => openPanel('usage')}><Gauge size={16}/> Consumo de IA</button><button className="nav-item" onClick={() => openPanel('sources')}><Database size={16}/> Fuentes de datos</button></nav>
         <div className="nav-caption history-caption">RECIENTES <button onClick={() => openPanel('history')}>VER TODO</button></div><div className="history-list">{history.length ? history.slice(0,5).map(item => <button key={item.id} onClick={() => restore(item)} className="history-item"><span className="history-led"/><span>{item.question}</span></button>) : <p className="history-empty">Sin consultas recientes.</p>}</div>
@@ -197,6 +224,8 @@ export default function App() {
       </main>
       <AnimatePresence>{palette && <CommandPalette history={history} onQuery={value => submit(value)} onRestore={restore} onClose={() => setPalette(false)}/>}</AnimatePresence>
       <SessionPanel panel={panel} onClose={() => setPanel(null)} history={history} onRestore={restore} onClearHistory={clearHistory} health={health} settings={settings} onSettingChange={handleSetting} onClearCache={clearCache} apiUrl={API_URL} usage={usage}/>
-    </div>
+        </motion.div>
+      )}
+    </AnimatePresence>
   </MotionConfig>
 }
