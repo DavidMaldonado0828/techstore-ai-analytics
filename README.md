@@ -1,8 +1,10 @@
 # TechStore AI Analytics
 
-Asistente de analítica conversacional impulsado por Inteligencia Artificial que permite consultar el **Data Warehouse de TechStore** (capa Gold en Neon PostgreSQL) utilizando lenguaje natural en español.
+![TechStore AI Analytics Banner](docs/assets/banner.png)
 
-El sistema combina **FastAPI**, un agente **Text-to-SQL en LangChain**, **RAG (*Retrieval-Augmented Generation*)** sobre **pgvector**, reglas de dominio (**CAG**) y soporte **multi-proveedor LLM con fallback automático** (**Groq** como principal y **Google Gemini** como respaldo) para traducir preguntas de negocio en consultas SQL seguras de solo lectura, auditables y precisas.
+Asistente de analítica conversacional impulsado por Inteligencia Artificial que permite consultar el **Data Warehouse de TechStore** (capa Gold en Neon PostgreSQL) utilizando lenguaje natural en español, con **interfaz web en React**, **visualización automática de gráficos** y **despliegue contenerizado con Docker Compose**.
+
+El sistema combina **FastAPI**, un agente **Text-to-SQL en LangChain**, **RAG (*Retrieval-Augmented Generation*)** sobre **pgvector**, reglas de dominio (**CAG**), análisis ejecutivo optimizado y soporte **multi-proveedor LLM con fallback automático** (**Groq** como principal y **Google Gemini** como respaldo) para traducir preguntas de negocio en consultas SQL seguras de solo lectura, auditables y precisas.
 
 ---
 
@@ -18,7 +20,6 @@ El sistema combina **FastAPI**, un agente **Text-to-SQL en LangChain**, **RAG (*
 - [Configuración e Instalación](#-configuración-e-instalación)
 - [Endpoints de la API](#-endpoints-de-la-api)
 - [Calidad de Código y Convenciones](#-calidad-de-código-y-convenciones)
-- [Roadmap / Próximos Pasos](#-roadmap--próximos-pasos)
 
 ---
 
@@ -29,6 +30,9 @@ El sistema combina **FastAPI**, un agente **Text-to-SQL en LangChain**, **RAG (*
 - **Seguridad y Solo Lectura:** Ejecución conectada con el rol restringido `techstore_agent` (únicamente permisos `SELECT`), `search_path` aislado (`gold, public`), introspección limitada a las 8 tablas Gold (`GOLD_TABLES`) y *guardrails* de dominio para rechazar preguntas fuera de alcance.
 - **Alta Disponibilidad Multi-LLM + Callbacks:** Orquestación con **Groq (`openai/gpt-oss-120b`)** como modelo principal y **Google Gemini (`gemini-3.5-flash-lite`)** como respaldo automático mediante `.with_fallbacks()`, monitoreado con `AgentTelemetryCallback`.
 - **Trazabilidad Completa:** Cada respuesta expone el análisis redactado en Markdown, la consulta SQL exacta generada y los pasos intermedios del razonamiento ReAct del agente.
+- **Interfaz Web en React + Vite:** Panel analítico con pantalla de inicio de sesión (`LoginScreen`), gráficos interactivos (`Recharts` a partir de `chart_spec`), tablas de resultados (`table_data`), historial local, paleta de comandos (`Ctrl/⌘ K`) y medidor de consumo de tokens.
+- **Despliegue con Docker Compose:** Orquestación lista para ejecutar **Backend (FastAPI)** y **Frontend (Nginx + proxy reverso `/api/`)** con un solo comando (`docker compose up -d --build`).
+- **Observabilidad y Métricas LLM:** Registro estructurado de requests, latencias, llamadas al LLM, consumo de tokens y optimización de prompts en YAML.
 - **Documentación Interactiva:** API REST tipada con Pydantic y Swagger UI automática en `/docs`.
 
 ---
@@ -37,7 +41,7 @@ El sistema combina **FastAPI**, un agente **Text-to-SQL en LangChain**, **RAG (*
 
 ```mermaid
 flowchart TB
-    User["Usuario / Swagger UI / Futuro Frontend React"]
+    User["Usuario / Frontend React (Nginx :3000) / Swagger UI"]
     API["FastAPI (main.py + api/router.py)"]
     Health["GET /api/v1/health"]
     Queries["POST /api/v1/queries"]
@@ -350,12 +354,3 @@ ruff format --check backend
 ```
 
 El proyecto sigue **Conventional Commits** (`feat:`, `fix:`, `chore:`, `docs:`, `ci:`) y flujo de ramas hacia `develop` mediante Pull Requests.
-
----
-
-## Roadmap / Próximos Pasos
-
-- [ ] Salida estructurada del backend para tablas, KPIs, hallazgos y selección automática de gráficos (`response_config.yaml`).
-- [ ] Desarrollo del frontend en **React + Vite** (chat analítico, renderizado de gráficos dinámicos con Recharts, tabla de datos, SQL y pasos del agente).
-- [ ] Suite de evaluación (benchmark de preguntas de negocio) para medir precisión del agente.
-- [ ] Contenerización completa con Docker (`Dockerfile` y `docker-compose.yml`).
