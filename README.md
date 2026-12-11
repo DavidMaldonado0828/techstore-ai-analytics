@@ -1,5 +1,7 @@
 # TechStore AI Analytics
 
+![TechStore AI Analytics Banner](docs/assets/banner.png)
+
 Asistente de analítica conversacional para consultar en español el modelo analítico Gold de TechStore alojado en Neon PostgreSQL. El sistema combina una API FastAPI, un frontend React, recuperación de contexto (CAG + RAG), un agente SQL y un analizador de resultados.
 
 ## Tabla de contenidos
@@ -28,7 +30,7 @@ Asistente de analítica conversacional para consultar en español el modelo anal
 
 ## Arquitectura del sistema
 
-![Arquitectura de TechStore AI Analytics](docs/images/architecture.svg)
+![Arquitectura de TechStore AI Analytics](docs/arquitectura.svg)
 
 - **Contexto (CAG + RAG):** proporciona reglas de negocio e información relevante para responder las preguntas.
 - **Agente SQL:** interpreta las preguntas y genera consultas SQL.
